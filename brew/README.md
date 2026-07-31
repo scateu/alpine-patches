@@ -72,6 +72,8 @@ combinediff 0001-disable-double-fork-to-make-ssh-work-in-macOS.patch 0002-gbk.pa
 # Jul 31, 2026
 
 ```
-brew tap --force homebrew/core
+mkdir /opt/homebrew/Library/Taps/homebrew
+cd /opt/homebrew/Library/Taps/homebrew/ 
+git clone --depth=1 https://github.com/Homebrew/homebrew-core
 brew edit alpine
 ```
