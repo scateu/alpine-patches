@@ -76,4 +76,13 @@ mkdir /opt/homebrew/Library/Taps/homebrew
 cd /opt/homebrew/Library/Taps/homebrew/ 
 git clone --depth=1 https://github.com/Homebrew/homebrew-core
 brew edit alpine
+# 添加
+#     patch do
+#      url "https://raw.githubusercontent.com/scateu/alpine-patches/refs/heads/master/cjk-wrap.patch"
+#      sha256 "5887398ade7dd8f6ead26768a25dfe17e2e21a743250361662081240bdd89f60"
+#    end
+#
+export HOMEBREW_NO_INSTALL_FROM_API=1
+brew uninstall alpine
+brew install --build-from-source --verbose --debug alpine
 ```
