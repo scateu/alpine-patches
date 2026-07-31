@@ -1,0 +1,139 @@
+From: Wang Kang <scateu@gmail.com>
+Subject: [PATCH] html2plain: wrap CJK (spaceless) text without clipping or
+ splitting Latin words
+
+When Alpine renders an HTML message to text, gf_html2plain wraps the body
+in html_output_normal().  Text is buffered one "word" (a run with no
+whitespace) at a time; a run is flushed at the next space by
+html_output_flush(), which decides whether the whole run still fits after
+the text already on the line (f->n), the joining space, and the
+indent-adjusted wrap column HD(f)->wrapcol.
+
+CJK text has no spaces, so an entire paragraph becomes one unbreakable
+run.  The old force-break for such long runs was:
+
+    if(f->f2 + cwidth + 1 >= WRAP_COLS(f)){
+        HTML_LINEP_PUTC(f, ch & 0xff);
+        ...
+        if(remaining == 0){ HTML_FLUSH(f); html_newline(f); }
+    }
+
+Two problems:
+
+  1. It measured the run against WRAP_COLS(f) (the full screen width),
+     ignoring both f->n and the indent-adjusted HD(f)->wrapcol that the
+     ordinary whitespace path uses.  A CJK run following other text on the
+     same line was therefore allowed to extend a full screen-width *past*
+     that text, running off the right edge and being clipped.  (This is
+     why widening the terminal "fixed" it, and why pure-ASCII wrapped
+     fine -- ASCII breaks at spaces via the f->n-aware path.)
+
+  2. It broke at the exact overflow column regardless of what sat there.
+     When a Latin word was glued directly to CJK (no space, e.g.
+     "...香橼（Citron"), the break could land inside the word ("（Ci" /
+     "tron"), and the direct HTML_FLUSH() path also dropped the joining
+     space between adjacent Latin words ("JimChanos", "WatersResearch").
+
+Fix: only break the buffered run at a *safe boundary* -- between two wide
+(CJK) characters, or where a wide character abuts a narrow one.  A run of
+narrow (ASCII) characters is a word and is pushed whole to the next line
+rather than split.  A one-character look-back (prev_width, added to
+HTML_DATA_S and zeroed with the rest of the struct) is enough to detect
+the boundary: a safe break exists at the current character when it, or the
+previous buffered character, is wide.  The wrap test now uses
+HD(f)->wrapcol and includes the f->n + joining-space term, matching
+html_output_flush(); flushing through html_output_flush() also preserves
+the joining space.
+
+CJK still wraps hard at the wrap column (no place to keep it whole), so
+long Chinese/Japanese/Korean lines fill the line and break at the edge as
+before -- they simply no longer overflow, drop spaces, or cut Latin words
+in half.  A multi-word Latin phrase can still wrap *between* its words if a
+break lands there; only mid-word splits are prevented.
+
+Verified with the real filter over a range of widths (20..120): every
+output line stays within the wrap column (per Alpine's own wcellwidth
+accounting), Latin words and inter-word spaces are preserved, pure-ASCII
+wrapping is unchanged, and blockquote-indented CJK indents correctly on
+every line.
+
+---
+diff --git a/pith/filter.c b/pith/filter.c
+index 04af5c7..d0e3f84 100644
+--- a/pith/filter.c
++++ b/pith/filter.c
+@@ -2882,6 +2882,9 @@ typedef struct html_data {
+     int	       *prefix;			/* buffer containing Anchor prefix */
+     int		prefix_used;
+     long        line_bufsize;           /* current size of the line buffer */
++    int		prev_width;		/* display width of the previous char
++					 * in the word currently being buffered,
++					 * used to find safe line-break points */
+     COLOR_PAIR *color;
+     struct {
+ 	 int   state;			/* embedded data state */
+@@ -8374,24 +8377,52 @@ html_output_normal(FILTER_S *f, int ch, int width, int remaining)
+ 	    if(written == 0)
+ 	      cwidth = width;
+ 
+-	    if(f->f2 + cwidth + 1 >= WRAP_COLS(f)){
+-		HTML_LINEP_PUTC(f, ch & 0xff);
+-		written++;
+-		if(remaining == 0){
+-		  HTML_FLUSH(f);
+-		  html_newline(f);
++	    if(f->f2 == 0 && written == 0)
++	      HD(f)->prev_width = 0;		/* start of a fresh word */
++
++	    /*
++	     * The buffered run (f->line, f->f2 columns wide) has no spaces to
++	     * wrap on -- so decide here whether it, plus this character, still
++	     * fits.  We wrap when it would run past the indent-adjusted wrap
++	     * column (HD(f)->wrapcol), accounting for text already committed to
++	     * the current line (f->n) and the space that will join the buffered
++	     * run to that text -- exactly as html_output_flush() does.
++	     *
++	     * We only ever break at a "safe" boundary: between two wide (e.g.
++	     * CJK) characters, or where a wide character abuts a narrow one.  A
++	     * run of narrow (ASCII) characters is a word and is never split in
++	     * the middle -- it is pushed whole to the next line instead.
++	     *
++	     * A safe break exists at this character when either it or the
++	     * previous buffered character is wide.  Only then do we consult the
++	     * wrap column; inside an ASCII word we keep buffering and let the
++	     * eventual html_output_flush() wrap it as a unit.
++	     */
++	    if(written == 0
++	       && (cwidth > 1 || HD(f)->prev_width > 1)
++	       && (f->f2 + cwidth + 1 > HD(f)->wrapcol
++		   || (f->n && f->n + 1 + f->f2 + cwidth + 1 > HD(f)->wrapcol))){
++		/*
++		 * Flush whatever is buffered so far onto the current line
++		 * (html_output_flush accounts for f->n and the joining space),
++		 * then break so this character starts a fresh line.
++		 */
++		html_output_flush(f);
++		if(f->n){
++		    html_newline(f);
++		    html_write_indent(f, HD(f)->indent_level);
++		    if(HD(f)->in_anchor)
++		      html_write_anchor(f, HD(f)->in_anchor);
+ 		}
+-		if(HD(f)->in_anchor)
+-		  html_write_anchor(f, HD(f)->in_anchor);
+-	    }
+-	    else{
+-	      HTML_LINEP_PUTC(f, ch & 0xff);
+-	      written++;
+ 	    }
+ 
++	    HTML_LINEP_PUTC(f, ch & 0xff);
++	    written++;
++
+ 	    if(remaining == 0){
+ 	      written = 0;
+ 	      f->f2 += cwidth;
++	      HD(f)->prev_width = cwidth;
+ 	    }
+ 	}
+     }
