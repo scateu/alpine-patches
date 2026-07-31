@@ -68,3 +68,10 @@ ALL_PROXY=socks5://localhost:1080 brew reinstall -s alpine
 brew install patchutils
 combinediff 0001-disable-double-fork-to-make-ssh-work-in-macOS.patch 0002-gbk.patch  > combined.patch
 ```
+
+# Jul 31, 2026
+
+```
+brew tap --force homebrew/core
+brew edit alpine
+```
