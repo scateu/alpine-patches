@@ -1,0 +1,1310 @@
+diff --git a/alpine/addrbook.c b/alpine/addrbook.c
+index 1ae25f36546771d27fad6e1262547685436af0bb..32c3830e4a2a2f879fdf74b6e58d17929bf32926 100644
+--- a/alpine/addrbook.c
++++ b/alpine/addrbook.c
+@@ -21,6 +21,7 @@
+ #include "headers.h"
+ #include "addrbook.h"
+ #include "adrbkcmd.h"
++#include "send.h"
+ #include "mailindx.h"
+ #include "mailcmd.h"
+ #include "status.h"
+@@ -4291,6 +4292,10 @@ selall:
+ 	    (void)ab_compose_to_addr(as.top_ent+as.cur_row, 0, 1);
+             break;
+ 
++	  case MC_NOTEBOOK:
++	    new_notebook_note(ps);
++	    break;
++
+ 
+ #ifdef	ENABLE_LDAP
+             /*------ Query Directory ------*/
+diff --git a/alpine/adrbkcmd.c b/alpine/adrbkcmd.c
+index 68bbda9fdd84ea577bdac76aab0d6b96fe27c028..d04c1092bb1a4b64c4cfdf4eab60d3415614414e 100644
+--- a/alpine/adrbkcmd.c
++++ b/alpine/adrbkcmd.c
+@@ -494,6 +494,11 @@ process_abook_view_cmd(int cmd, MSGNO_S *msgmap, SCROLL_S *sparms)
+ 	rv = 1;
+ 	break;
+ 
++      case MC_NOTEBOOK :
++	new_notebook_note(ps_global);
++	rv = 1;
++	break;
++
+       case MC_FORWARD :
+ 	rv = 1;
+ 	/* TRANSLATORS: A question with two choices for the answer. Forward
+@@ -7383,6 +7388,11 @@ process_ldap_cmd(int cmd, MSGNO_S *msgmap, SCROLL_S *sparms)
+ 	rv = 0;
+ 	break;
+ 
++      case MC_NOTEBOOK :
++	new_notebook_note(ps_global);
++	rv = 0;
++	break;
++
+       default:
+ 	alpine_panic("Unexpected command in process_ldap_cmd");
+ 	break;
+diff --git a/alpine/alpine.c b/alpine/alpine.c
+index 0b6bf27a1c0e738a05e70bec6daf3093d7b76a46..65d3dc28c72f094c3fd791afe242298297848902 100644
+--- a/alpine/alpine.c
++++ b/alpine/alpine.c
+@@ -1952,6 +1952,10 @@ help_case :
+ 	    pine_state->next_screen = alt_compose_screen;
+ 	    return;
+ 
++	  case MC_NOTEBOOK :
++	    pine_state->next_screen = notebook_screen;
++	    return;
++
+   
+ 	    /*---------- Top of Folder list ----------*/
+ 	  case MC_COLLECTIONS : 
+@@ -2212,6 +2216,8 @@ show_main_screen(struct pine *ps, int quick_draw, OtherMenu what,
+ 	if(ps_global->restricted || F_ON(F_DISABLE_KBLOCK_CMD,ps_global))
+ #endif
+ 	  clrbitn(MAIN_KBLOCK_KEY, bitmap);
++	if(F_OFF(F_ALT_NOTEBOOK_MENU, ps_global))
++	  clrbitn(MAIN_NOTEBOOK_KEY, bitmap);
+ 
+ 	menu_clear_binding(km, '>');
+ 	menu_clear_binding(km, '.');
+diff --git a/alpine/context.c b/alpine/context.c
+index cb383b6ca40b0cb5afbfd487b453d70c96350195..b138490060240726d4f9208b469ea8328e8b1756 100644
+--- a/alpine/context.c
++++ b/alpine/context.c
+@@ -982,6 +982,11 @@ context_select_tool(struct pine *ps, int cmd, CONF_S **cl, unsigned int flags)
+ 	ps_global->next_screen = alt_compose_screen;
+ 	break;
+ 
++      case MC_NOTEBOOK :
++	retval = simple_exit_cmd(flags);
++	ps_global->next_screen = notebook_screen;
++	break;
++
+       case MC_GOTO :
+         {
+ 	    int notrealinbox;
+diff --git a/alpine/folder.c b/alpine/folder.c
+index 52c34f718172123a5675f7a35a2c3a43cf3f2ef2..5da5c2568782032d89e6c946e0ec5ec220008f3c 100644
+--- a/alpine/folder.c
++++ b/alpine/folder.c
+@@ -2410,6 +2410,11 @@ folder_processor(int cmd, MSGNO_S *msgmap, SCROLL_S *sparms)
+       case MC_ROLE :
+ 	ps_global->next_screen = alt_compose_screen;
+ 	FPROC(sparms)->done = rv = 1;
++	break;
++
++      case MC_NOTEBOOK :
++	ps_global->next_screen = notebook_screen;
++	FPROC(sparms)->done = rv = 1;
+ 	break;
+ 	    
+ 
+diff --git a/alpine/keymenu.c b/alpine/keymenu.c
+index e4d6f67616b796b12b0813e7d23f3139b5c1686b..b2550db9ab23498e86fad6c6747c1d14f1bc7a72 100644
+--- a/alpine/keymenu.c
++++ b/alpine/keymenu.c
+@@ -675,12 +675,12 @@ struct key index_keys[] =
+ 	RCOMPOSE_MENU,
+ 	HOMEKEY_MENU,
+ 	ENDKEY_MENU,
+-	NULL_MENU,
++	NEW_NOTE_MENU,
+ 	/* TRANSLATORS: toggles a collapsed view or an expanded view
+ 	   of a message thread on and off */
+ 	{"/",N_("Collapse/Expand"),{MC_COLLAPSE,1,{'/'}},KS_NONE},
+ 	{"@", N_("Quota"), {MC_QUOTA,1,{'@'}}, KS_NONE},
+-	NULL_MENU};
++	EDIT_NOTE_MENU};
+ INST_KEY_MENU(index_keymenu, index_keys);
+ 
+ 
+@@ -753,10 +753,10 @@ struct key thread_keys[] =
+ 	RCOMPOSE_MENU,
+ 	HOMEKEY_MENU,
+ 	ENDKEY_MENU,
+-	NULL_MENU,
++	NEW_NOTE_MENU,
+ 	{"/",N_("Collapse/Expand"),{MC_COLLAPSE,1,{'/'}},KS_NONE},
+ 	{"@", N_("Quota"), {MC_QUOTA,1,{'@'}}, KS_NONE},
+-	NULL_MENU};
++	EDIT_NOTE_MENU};
+ INST_KEY_MENU(thread_keymenu, thread_keys);
+ 
+ 
+@@ -920,8 +920,8 @@ struct key view_keys[] =
+ 	NULL_MENU,
+ 	NULL_MENU,
+ #endif
+-	NULL_MENU,
+-	NULL_MENU,
++	EDIT_NOTE_MENU,
++	NEW_NOTE_MENU,
+ 	NULL_MENU,
+ 	NULL_MENU};
+ INST_KEY_MENU(view_keymenu, view_keys);
+@@ -1046,7 +1046,7 @@ struct key main_keys[] =
+ 	/* TRANSLATORS: go to the address book screen */
+ 	{"A",N_("AddrBook"),{MC_ADDRBOOK,1,{'a'}},KS_ADDRBOOK},
+ 	RCOMPOSE_MENU,
+-	NULL_MENU};
++	NEW_NOTE_MENU};
+ INST_KEY_MENU(main_keymenu, main_keys);
+ 
+ 
+@@ -3827,6 +3827,13 @@ menu_command(UCS keystroke, struct key_menu *menu)
+      * If explicit mapping failed, check feature mappings and
+      * hardwired defaults...
+      */
++    if(keystroke == '=' && F_ON(F_ALT_NOTEBOOK_MENU, ps_global)){
++	/* New Note is available in the same menus that allow role compose. */
++	i = menu_binding_index(menu, MC_ROLE);
++	if(i >= 0 && bitnset(i, menu->bitmap))
++	  return(MC_NOTEBOOK);
++    }
++
+     if(F_ON(F_ENABLE_PRYNT,ps_global)
+ 	&& (keystroke == 'y' || keystroke == 'Y')){
+ 	/* SPECIAL CASE: Scan the list for print bindings */
+diff --git a/alpine/keymenu.h b/alpine/keymenu.h
+index 9a4c0faf1abd6fd317d416b85a0f1984342f2a49..9dc0b337d1fdbc9ed8440585b47d14dfeccf29f3 100644
+--- a/alpine/keymenu.h
++++ b/alpine/keymenu.h
+@@ -109,6 +109,8 @@ struct key_menu {
+ #define	MC_LISTMGR	516
+ #define	MC_THRDINDX	517
+ #define	MC_SECURITY	518
++#define	MC_NOTEBOOK	519
++#define	MC_EDIT_NOTE	520
+ 
+ /* Commands within Screens */
+ #define	MC_NEXTITEM	700
+@@ -323,6 +325,8 @@ struct key_menu {
+ #define	RCOMPOSE_MENU	{"#", N_("Role"), \
+ 			 {MC_ROLE,1,{'#'}}, \
+ 			 KS_NONE}
++#define	NEW_NOTE_MENU	{"=", N_("New Note"), {MC_NOTEBOOK,1,{'='}}, KS_NONE}
++#define	EDIT_NOTE_MENU	{"^E", N_("Edit Note"), {MC_EDIT_NOTE,1,{ctrl('E')}}, KS_NONE}
+ #define	DELETE_MENU	{"D", N_("Delete"), \
+ 			 {MC_DELETE,2,{'d',KEY_DEL}}, \
+ 			 KS_DELETE}
+@@ -546,6 +550,7 @@ struct key_menu {
+ #define MAIN_HELP_KEY		0
+ #define MAIN_DEFAULT_KEY	3
+ #define MAIN_KBLOCK_KEY		9
++#define MAIN_NOTEBOOK_KEY	23
+ #define MAIN_QUIT_KEY		14
+ #define MAIN_COMPOSE_KEY	15
+ #define MAIN_FOLDER_KEY		16
+diff --git a/alpine/ldapconf.c b/alpine/ldapconf.c
+index 859fd1b6eb9694005787ca620cc3f9d1c5638189..aacaaf89b5c95415a14b8b45bc5f1a7af848aedb 100644
+--- a/alpine/ldapconf.c
++++ b/alpine/ldapconf.c
+@@ -13,6 +13,7 @@
+  */
+ 
+ #include "headers.h"
++#include "send.h"
+ #include "ldapconf.h"
+ #include "keymenu.h"
+ #include "radio.h"
+@@ -561,6 +562,10 @@ addr_select_tool(struct pine *ps, int cmd, CONF_S **cl, unsigned int flags)
+ 
+ 	break;
+ 
++      case MC_NOTEBOOK :
++	new_notebook_note(ps);
++	break;
++
+       case MC_VIEW_TEXT :
+       case MC_SAVE :
+       case MC_FWDTEXT :
+diff --git a/alpine/mailcmd.c b/alpine/mailcmd.c
+index aa53309d1c5e722297853121d778feb31f3af47d..ae99ed354c7785d1efe5455d283f480fec9f7047 100644
+--- a/alpine/mailcmd.c
++++ b/alpine/mailcmd.c
+@@ -781,6 +781,16 @@ nfolder:
+ 	break;
+ 
+ 
++      case MC_NOTEBOOK :
++	new_notebook_note(state);
++	break;
++
++
++      case MC_EDIT_NOTE :
++	edit_notebook_note(state, stream, msgmap);
++	break;
++
++
+           /*---------- Alt Compose message ----------*/
+       case MC_ROLE :
+ 	state->prev_screen = (in_index == View) ? mail_view_screen
+diff --git a/alpine/mailindx.c b/alpine/mailindx.c
+index 8712cb015e7552005329ae11a6e9e5e05a3d67b7..15ef1b112eb498f73830f06ac25460635ba4b758 100644
+--- a/alpine/mailindx.c
++++ b/alpine/mailindx.c
+@@ -21,6 +21,7 @@
+ #include "alpine.h"
+ #include "help.h"
+ #include "radio.h"
++#include "send.h"
+ #include "titlebar.h"
+ #include "../pith/flag.h"
+ #include "../pith/newmail.h"
+@@ -121,6 +122,12 @@ do_index_border(CONTEXT_S *cntxt, char *folder, MAILSTREAM *stream, MSGNO_S *msg
+ 	int	 cmd;
+ 
+ 	setbitmap(bitmap);
++	if((cmd = menu_binding_index(km, MC_EDIT_NOTE)) >= 0
++	   && !is_notebook_folder(stream))
++	  clrbitn(cmd, bitmap);
++	if((cmd = menu_binding_index(km, MC_NOTEBOOK)) >= 0
++	   && F_OFF(F_ALT_NOTEBOOK_MENU, ps_global))
++	  clrbitn(cmd, bitmap);
+ 
+ 	if(km == &index_keymenu){
+ 	    if(THREADING() && sp_viewing_a_thread(stream)){
+diff --git a/alpine/mailview.c b/alpine/mailview.c
+index cc308a07dfec13037692ac5fd59ef1f7171b3a30..dfebaab6e47e3f3f4832ab9702bde326a4046c7e 100644
+--- a/alpine/mailview.c
++++ b/alpine/mailview.c
+@@ -385,6 +385,17 @@ mail_view_screen(struct pine *ps)
+ 	scrollargs.keys.menu	= &view_keymenu;
+ 	scrollargs.keys.what    = save_what;
+ 	setbitmap(scrollargs.keys.bitmap);
++	if(is_notebook_folder(ps->mail_stream)){
++#ifdef SMIME
++	    /* Ctrl-E edits a note here, instead of opening S/MIME Security. */
++	    clrbitn(SECURITY_KEY, scrollargs.keys.bitmap);
++#endif
++	}
++	else
++	  clrbitn(menu_binding_index(&view_keymenu, MC_EDIT_NOTE), scrollargs.keys.bitmap);
++	if(F_OFF(F_ALT_NOTEBOOK_MENU, ps_global))
++	  clrbitn(menu_binding_index(&view_keymenu, MC_NOTEBOOK), scrollargs.keys.bitmap);
++
+ 	if(F_OFF(F_ENABLE_PIPE, ps_global))
+ 	  clrbitn(VIEW_PIPE_KEY, scrollargs.keys.bitmap);
+ 
+diff --git a/alpine/send.c b/alpine/send.c
+index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90ccba9396 100644
+--- a/alpine/send.c
++++ b/alpine/send.c
+@@ -83,6 +83,7 @@ int	   check_for_subject(METAENV *);
+ int	   check_for_fcc(char *);
+ void	   free_prompts(PINEFIELD *);
+ int	   postpone_prompt(void);
++static void compose_notebook(MAILSTREAM *, unsigned long);
+ METAENV	  *pine_simple_send_header(ENVELOPE *, char **, char ***);
+ void	   call_mailer_file_result(char *, int);
+ void	   mark_address_failure_for_pico(METAENV *);
+@@ -240,6 +241,36 @@ alt_compose_screen(struct pine *pine_state)
+ }
+ 
+ 
++static void
++run_notebook_editor(struct pine *state, MAILSTREAM *stream, unsigned long raw)
++{
++    void (*redraw)(void) = state->redrawer;
++
++    state->redrawer = NULL;
++    compose_notebook(stream, raw);
++    state->redrawer = redraw;
++    state->mangled_screen = 1;
++}
++
++
++void
++new_notebook_note(struct pine *state)
++{
++    run_notebook_editor(state, NULL, 0);
++}
++
++
++void
++notebook_screen(struct pine *state)
++{
++    void (*prev_screen)(struct pine *) = state->prev_screen;
++
++    state->next_screen = SCREEN_FUN_NULL;
++    new_notebook_note(state);
++    state->next_screen = prev_screen;
++}
++
++
+ /*----------------------------------------------------------------------
+      Format envelope for outgoing message and call editor
+ 
+@@ -326,8 +357,9 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+  	char    *formltr  = "FormLetter";
+  	char    *roles    = "setRole";
+ 	HelpType help     = h_composer_browse;
+-	ESCKEY_S compose_style[6];
++	ESCKEY_S compose_style[7];
+ 	unsigned which_help;
++	int      notebook = ps_global->VAR_NOTEBOOK_FOLDER && *ps_global->VAR_NOTEBOOK_FOLDER;
+ 	int      ekey_num;
+ 	
+ 	ekey_num = 0;
+@@ -362,6 +394,13 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+ 	compose_style[ekey_num].name    = "R";
+ 	compose_style[ekey_num++].label = roles;
+ 
++	if(notebook){
++	    compose_style[ekey_num].ch      = 'b';
++	    compose_style[ekey_num].rval    = 'b';
++	    compose_style[ekey_num].name    = "B";
++	    compose_style[ekey_num++].label = N_("New Note");
++	}
++
+  	compose_style[ekey_num].ch    = -1;
+ 
+  	if(F_ON(F_BLANK_KEYMENU,ps_global)){
+@@ -408,6 +447,8 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+ 	    help = h_compose_default;
+ 	    break;
+ 	}
++	if(notebook)
++	  help = h_compose_with_notebook;
+ 
+  	snprintf(prompt, sizeof(prompt),
+  		"Choose a compose method from %s : ",
+@@ -425,6 +466,9 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+ 	  case 'p':
+ 	    postponed = 1;
+ 	    break;
++	  case 'b':
++	    new_notebook_note(ps_global);
++	    return;
+ 	  case 'r':
+ 	    { 
+ 	      void (*prev_screen)(struct pine *) = ps_global->prev_screen,
+@@ -827,7 +871,7 @@ redraft(MAILSTREAM **streamp, ENVELOPE **outgoing, struct mail_bodystruct **body
+ 
+ 	    ti = stop_threading_temporarily();
+ 	    rv = index_lister(ps_global, NULL, stream->mailbox,
+-			      stream, sp_msgmap(stream));
++		      stream, sp_msgmap(stream));
+ 	    restore_threading(&ti);
+ 
+ 	    cont_msg = mn_m2raw(sp_msgmap(stream), mn_get_cur(sp_msgmap(stream)));
+@@ -1782,6 +1826,336 @@ pine_simple_send_header(ENVELOPE *outgoing, char **fccp, char ***tobufpp)
+ 
+ 
+ 
++static int
++notebook_text_writec(int c, STORE_S *so)
++{
++    return(pico_writec(so->txt, (unsigned char)c, PICOWRITEC_STRICT));
++}
++
++
++/* Load the subject, editable text, and attachments, not delivery headers. */
++static int
++load_notebook_note(MAILSTREAM *stream, unsigned long raw, ENVELOPE *note,
++		   BODY **body)
++{
++    ENVELOPE *env;
++    BODY *source = NULL, *text;
++    STORE_S *so;
++    int (*writec)(int, STORE_S *);
++    gf_o_t pc;
++    long len;
++    char *err;
++
++    env = pine_mail_fetchstructure(stream, raw, &source);
++    if(!env || !source){
++	q_status_message(SM_ORDER | SM_DING, 3, 4, _("Could not read note"));
++	return(0);
++    }
++
++    text = source;
++    if(source->type == TYPEMULTIPART && source->subtype
++       && !strucmp(source->subtype, "mixed") && source->nested.part)
++      text = &source->nested.part->body;
++
++    if(text->type != TYPETEXT || (text->subtype && strucmp(text->subtype, "plain"))){
++	q_status_message(SM_ORDER | SM_DING, 3, 4,
++			 _("Notebook can only edit notes with a plain-text body"));
++	return(0);
++    }
++
++    if(!(so = so_get(PicoText, NULL, EDIT_ACCESS))){
++	q_status_message(SM_ORDER | SM_DING, 3, 4, _("Could not allocate note text"));
++	return(0);
++    }
++
++    note->subject = env->subject ? cpystr(env->subject) : NULL;
++    *body = copy_body(NULL, source);
++    text = ((*body)->type == TYPEMULTIPART) ? &(*body)->nested.part->body : *body;
++    text->contents.text.data = (void *)so;
++
++    /* Pico normally replaces undisplayable characters with '?'. Don't save that. */
++    writec = so->writec;
++    so->writec = notebook_text_writec;
++    gf_set_so_writec(&pc, so);
++    err = detach(stream, raw, "1", 0L, &len, pc, NULL, FT_PEEK | DT_NODFILTER);
++    gf_clear_so_writec(so);
++    so->writec = writec;
++    if(err){
++	q_status_message1(SM_ORDER | SM_DING, 3, 4, _("Could not load note text: %s"), err);
++	return(0);
++    }
++
++    if((*body)->type == TYPEMULTIPART
++       && !fetch_contents_with_flags(stream, raw, NULL, *body, FT_PEEK)){
++	q_status_message(SM_ORDER | SM_DING, 3, 4,
++			 _("Could not load the complete note; no changes made"));
++	return(0);
++    }
++
++    /* detach converts the editable text to UTF-8, not the attachments. */
++    text->encoding = ENCOTHER;
++    mail_free_body_parameter(&text->parameter);
++    return(1);
++}
++
++
++static int
++notebook_save_for_pico(struct headerentry *headers, void (*redraw)(void),
++		       int flowed, char **result)
++{
++    *result = NULL;
++    return(0);
++}
++
++
++/* Serialize an RFC 822 message for APPEND only. No recipient or mailer. */
++static int
++append_notebook_note(METAENV *header, BODY *body, char *folder, MAILSTREAM *stream)
++{
++    CONTEXT_S *context = NULL;
++    struct local_message_copy saved_lmc = lmc;
++    int saved_post_utf8 = ps_global->post_utf8, saved;
++
++    memset(&lmc, 0, sizeof(lmc));
++    lmc.so = open_fcc(folder, &context, 0, _("Notebook: "),
++		      _(" Note was not saved."));
++    ps_global->post_utf8 = 1;
++    saved = lmc.so && pine_rfc822_output(header, body, NULL, NULL)
++	    && write_fcc(folder, context, lmc.so, stream, _("note"), "\\Seen");
++    if(lmc.so)
++      so_give(&lmc.so);
++
++    ps_global->post_utf8 = saved_post_utf8;
++    lmc = saved_lmc;
++    return(saved);
++}
++
++
++/* Keep the original unless APPEND succeeded and its UID is still valid. */
++static int
++retire_notebook_note(MAILSTREAM *stream, unsigned long uid, unsigned long validity)
++{
++    unsigned long raw;
++    char sequence[32];
++
++    if(!pine_mail_ping(stream) || stream->rdonly || stream->uid_validity != validity)
++      return(0);
++
++    if(!mail_msgno(stream, uid))
++      return(1);                         /* already removed */
++
++    snprintf(sequence, sizeof(sequence), "%lu", uid);
++    mail_flag(stream, sequence, "\\Deleted", ST_UID | ST_SET);
++    if(sp_dead_stream(stream) || stream->uid_validity != validity)
++      return(0);
++
++    raw = mail_msgno(stream, uid);
++    return(!raw || mail_elt(stream, raw)->deleted);
++}
++
++
++static char *
++notebook_destination(void)
++{
++    char *name = ps_global->VAR_NOTEBOOK_FOLDER;
++
++    if(name && *name && ps_global->VAR_INBOX_PATH
++       && !strucmp(name, ps_global->inbox_name))
++      return(ps_global->VAR_INBOX_PATH);
++
++    return(name);
++}
++
++
++/* Resolve the configured save location without opening or listing mailboxes. */
++int
++is_notebook_folder(MAILSTREAM *stream)
++{
++    char *name = notebook_destination();
++    char path[MAILTMPLEN], absolute[MAILTMPLEN];
++    CONTEXT_S *context = NULL;
++
++    if(!name || !*name || !stream || !stream->mailbox || stream->halfopen
++       || sp_dead_stream(stream))
++      return(0);
++
++    if(!is_absolute_path(name) && context_isambig(name)
++       && !(context = default_save_context(ps_global->context_list)))
++      context = ps_global->context_list;
++
++    context_apply(path, context, name, sizeof(path));
++    if(IS_REMOTE(path))
++      return(IS_REMOTE(stream->mailbox)
++	     && ((stream->original_mailbox && !strcmp(path, stream->original_mailbox))
++		 || same_stream_and_mailbox(path, stream)));
++
++    if(IS_REMOTE(stream->mailbox))
++      return(0);
++
++    if(!is_absolute_path(path)){
++	build_path(absolute, ps_global->ui.homedir, path, sizeof(absolute));
++	return(!strcmp(absolute, stream->mailbox));
++    }
++
++    return(!strcmp(path, stream->mailbox));
++}
++
++
++void
++edit_notebook_note(struct pine *state, MAILSTREAM *stream, MSGNO_S *map)
++{
++    if(is_notebook_folder(stream) && map)
++      run_notebook_editor(state, stream, mn_m2raw(map, mn_get_cur(map)));
++}
++
++
++static void
++compose_notebook(MAILSTREAM *stream, unsigned long raw)
++{
++    static const int fields[] = {N_FROM, N_DATE, N_MSGID, N_SUBJ};
++    PINEFIELD pf[sizeof(fields)/sizeof(*fields)], *order[sizeof(fields)/sizeof(*fields) + 1];
++    struct headerentry entries[3];
++    char *dest = NULL, *title;
++    ENVELOPE *note = NULL;
++    BODY *body = NULL;
++    METAENV header;
++    PICO editor;
++    unsigned long uid = 0, validity = 0;
++    int result, i, timeout;
++
++    if(!ps_global->VAR_NOTEBOOK_FOLDER || !*ps_global->VAR_NOTEBOOK_FOLDER){
++	q_status_message(SM_ORDER | SM_DING, 3, 4, _("Set Notebook Folder in Setup first"));
++	return;
++    }
++
++    mailcap_free();
++    note = mail_newenvelope();
++    if(stream){
++	if(stream->rdonly){
++	    q_status_message(SM_ORDER | SM_DING, 3, 4, _("Notebook folder is read-only"));
++	    goto done;
++	}
++
++	if(!raw || raw > stream->nmsgs || mail_elt(stream, raw)->deleted){
++	    q_status_message(SM_ORDER | SM_DING, 3, 4, _("Choose a note that is not deleted"));
++	    goto done;
++	}
++
++	uid = mail_uid(stream, raw);
++	validity = stream->uid_validity;
++	if(!uid || !load_notebook_note(stream, raw, note, &body)
++	   || stream->uid_validity != validity || mail_msgno(stream, uid) != raw){
++	    q_status_message(SM_ORDER | SM_DING, 3, 4, _("Could not open the selected note for editing"));
++	    goto done;
++	}
++
++	/* Match the selected mailbox even if the configured name was a nickname. */
++	dest = cpystr(stream->mailbox);
++    }
++    else{
++	body = mail_newbody();
++	body->type = TYPETEXT;
++	body->contents.text.data = (void *)so_get(PicoText, NULL, EDIT_ACCESS);
++	if(!body->contents.text.data){
++	    q_status_message(SM_ORDER | SM_DING, 3, 4, _("Could not allocate note text"));
++	    goto done;
++	}
++
++	dest = cpystr(notebook_destination());
++    }
++
++    note->from = generate_from();
++    note->message_id = generate_message_id(NULL);
++    memset(&header, 0, sizeof(header));
++    for(i = 0; i < sizeof(fields)/sizeof(*fields); i++){
++	pf[i] = pf_template[fields[i]];
++	pf[i].next = (i + 1 < sizeof(fields)/sizeof(*fields)) ? &pf[i+1] : NULL;
++	order[i] = &pf[i];
++    }
++
++    order[i] = NULL;
++    pf[0].addr = &note->from;
++    pf[1].text = (char **)&note->date;
++    pf[2].text = &note->message_id;
++    pf[3].text = &note->subject;
++    header.env = note;
++    header.local = pf;
++    header.sending_order = order;
++
++    standard_picobuf_setup(&editor);
++    title = cpystr(set_titlebar(stream ? _("EDIT NOTE") : _("NEW NOTE"),
++			       NULL, NULL, NULL, NULL, 0, FolderName, 0, 0, NULL));
++    editor.pine_anchor = title;
++    editor.exit_label = _("Save");
++    editor.exittest = notebook_save_for_pico;
++    editor.no_postpone = 1;
++    editor.composer_help = h_config_notebook_folder;
++    editor.mimetype = mime_type_for_pico;
++    editor.alt_ed = ps_global->VAR_EDITOR;
++    editor.headents = entries;
++    editor.quote_str = "> ";
++    memset(entries, 0, sizeof(entries));
++    entries[0] = he_template[N_SUBJ];
++    entries[0].builder = NULL;
++    entries[0].display_it = 1;
++    entries[0].realaddr = &pf[3].scratch;
++    entries[1] = he_template[N_ATTCH];
++    entries[1].display_it = 1;
++
++    while(1){
++	outgoing2strings(&header, body, &editor.msgtext, &editor.attachments, 0);
++	entries[0].maxlen = strlen(pf[3].scratch);
++	timeout = ps_global->hours_to_timeout;
++	ps_global->hours_to_timeout = 0;
++	flush_status_messages(1);
++	result = pico(&editor);
++	ps_global->hours_to_timeout = timeout;
++	fix_windsize(ps_global);
++	if(!(result & COMP_GOTHUP))
++	  init_signals();
++
++	if(!(result & COMP_EXIT)){
++	    q_status_message(SM_ORDER, 0, 3, _("Note not saved"));
++	    break;
++	}
++
++	strings2outgoing(&header, &body, editor.attachments, 0);
++	if(note->date)
++	  fs_give((void **)&note->date);
++
++	rfc822_date(tmp_20k_buf);
++	note->date = (unsigned char *)cpystr(tmp_20k_buf);
++	if(append_notebook_note(&header, body, dest,
++				stream && !sp_dead_stream(stream) ? stream : NULL)){
++	    if(uid && !retire_notebook_note(stream, uid, validity))
++	      q_status_message(SM_ORDER | SM_DING, 3, 5,
++			       _("Note saved, but the previous version could not be marked deleted"));
++	    else
++	      q_status_message(SM_ORDER, 0, 3, _("Note saved"));
++	    break;
++	}
++
++	q_status_message(SM_ORDER | SM_DING, 3, 5,
++			 _("Note not saved; returning to the editor"));
++	editor.pine_flags |= P_BODY;
++    }
++
++    if(pf[3].scratch)
++      fs_give((void **)&pf[3].scratch);
++    free_attachment_list(&editor.attachments);
++    standard_picobuf_teardown(&editor);
++    fs_give((void **)&title);
++    if(result & COMP_GOTHUP)
++      hup_signal(0);
++
++  done:
++    if(dest)
++      fs_give((void **)&dest);
++    mail_free_envelope(&note);
++    pine_free_body(&body);
++}
++
++
+ /*----------------------------------------------------------------------
+      Prepare data structures for pico, call pico, then post message
+ 
+diff --git a/alpine/send.h b/alpine/send.h
+index 15edbe87bb0a28a958f47d66661162e1253e9dde..f1d1171f2edb16db0479ee74a47ea9d8cc8795cb 100644
+--- a/alpine/send.h
++++ b/alpine/send.h
+@@ -37,6 +37,10 @@
+ /* exported prototypes */
+ void	    compose_screen(struct pine *); 
+ void	    alt_compose_screen(struct pine *);
++void	    notebook_screen(struct pine *);
++void	    new_notebook_note(struct pine *);
++void	    edit_notebook_note(struct pine *, MAILSTREAM *, MSGNO_S *);
++int	    is_notebook_folder(MAILSTREAM *);
+ void	    compose_mail(char *, char *, ACTION_S *, PATMT *, gf_i_t);
+ int	    pine_simple_send(ENVELOPE *, BODY **, ACTION_S **, char *, char *, char **, int);
+ void	    pine_send(ENVELOPE *, BODY **, char *, ACTION_S *, char *, REPLY_S *,
+diff --git a/pico/composer.c b/pico/composer.c
+index 06a4c5d04e3e24db6693b3dc9dcacdb769bb575e..8a2d9d99d42796a34b5688906176150b0e57d05f 100644
+--- a/pico/composer.c
++++ b/pico/composer.c
+@@ -1915,7 +1915,7 @@ LineEdit(int allowedit, UCS *lastch)
+ 
+     while(1){					/* edit the line... */
+ 
+-	if(Pmaster && subject_line != NULL 
++	if(Pmaster && Pmaster->newthread && subject_line != NULL
+ 		&& ods.cur_l == subject_line 
+ 		&& ods.cur_l->text[0] == 0)
+ 	  (*Pmaster->newthread)();
+@@ -4445,7 +4445,7 @@ ShowPrompt(void)
+ 	menu_header[ATT_KEY].name   = NULL;
+     }
+     else{
+-	menu_header[PONE_KEY].name  = "^O";
++	menu_header[PONE_KEY].name  = Pmaster->no_postpone ? NULL : "^O";
+ 	menu_header[PONE_KEY].label = N_("Postpone");
+ 
+ 	menu_header[ATT_KEY].name   = "^J";
+diff --git a/pico/display.c b/pico/display.c
+index 8c0821e9d0012c34f37b149ffdea0158d0274618..e236b4c3f4a9cb6e2b927a2f8b44b1aa71327a6d 100644
+--- a/pico/display.c
++++ b/pico/display.c
+@@ -1358,11 +1358,11 @@ modeline(WINDOW *wp)
+         if(ComposerEditing)
+ 	  ShowPrompt();
+ 	else{
+-	    menu_compose[EXIT_KEY].label  = (Pmaster->headents)
+-					      ? N_("Send") :N_("Exit");
+-	    menu_compose[PSTPN_KEY].name  = (Pmaster->headents)
++	    menu_compose[EXIT_KEY].label  = Pmaster->exit_label ? Pmaster->exit_label
++					    : Pmaster->headents ? N_("Send") : N_("Exit");
++	    menu_compose[PSTPN_KEY].name  = (Pmaster->headents && !Pmaster->no_postpone)
+ 					      ? "^O" : NULL;
+-	    menu_compose[PSTPN_KEY].label = (Pmaster->headents)
++	    menu_compose[PSTPN_KEY].label = (Pmaster->headents && !Pmaster->no_postpone)
+ 					      ? N_("Postpone") : NULL;
+ 	    menu_compose[WHERE_KEY].name  = (Pmaster->alt_ed) ? "^_" : "^W";
+ 	    menu_compose[WHERE_KEY].label = (Pmaster->alt_ed) ? N_("Alt Edit") 
+diff --git a/pico/pico.c b/pico/pico.c
+index 68f32d4a86e8fce9819f120668a5779ee36aeb4d..d31815f9127fd3adda3f719488e4f724575c16a3 100644
+--- a/pico/pico.c
++++ b/pico/pico.c
+@@ -717,7 +717,7 @@ abort_composer(int f, int n)
+ int
+ suspend_composer(int f, int n)
+ {
+-    if(Pmaster && Pmaster->headents)
++    if(Pmaster && Pmaster->headents && !Pmaster->no_postpone)
+       pico_all_done = COMP_SUSPEND;
+     else
+       (*term.t_beep)();
+@@ -1729,6 +1729,13 @@ pico_writec(void *w, int c, int flags)
+ 		    break;
+ 
+ 		  default:
++		    if((flags & PICOWRITEC_STRICT)
++		       && ((ucs & U8G_ERROR) || ucs == UBOGON
++			   || (ucs >= 0x80 && wcellwidth(ucs) < 0))){
++			cbufp = cbuf;
++			return(0);
++		    }
++
+ 		    if(ucs & U8G_ERROR || ucs == UBOGON){
+ 			/*
+ 			 * None of these cases is supposed to happen. If it
+diff --git a/pico/pico.h b/pico/pico.h
+index 9b89852fbf6f28c99729076b22a28fb4e6f199bd..4a29c3c1e7bce76e6dcb94292b808a3baa95ec64 100644
+--- a/pico/pico.h
++++ b/pico/pico.h
+@@ -214,6 +214,7 @@ typedef struct pico_struct {
+     unsigned always_spell_check:1;      /* always spell-checking upon quit */
+     unsigned strip_ws_before_send:1;    /* don't default strip bc of flowed */
+     unsigned allow_flowed_text:1;	/* clean text when done to keep flowed */
++    unsigned no_postpone:1;		/* caller has no postponed-draft mode */
+ 					/* Pine's help function  */
+     int   (*helper)(HELP_T, char *, int);
+     int   (*showmsg)(UCS);		/* Pine's display_message */
+@@ -422,6 +423,7 @@ extern	char *version;			/* pico version! */
+  */
+ #define PICOREADC_NONE	0x00
+ #define PICOREADC_NOUCS	0x01
++#define PICOWRITEC_STRICT 0x02	/* reject rather than replace unsupported text */
+ 
+ 
+ /*
+diff --git a/pith/conf.c b/pith/conf.c
+index f58531fc275d8f3efd563da9775373930767902a..7eeaf0814b34db33d06b5a9dc3df0bfe2fd3d58d 100644
+--- a/pith/conf.c
++++ b/pith/conf.c
+@@ -154,6 +154,7 @@ CONF_TXT_T cf_text_default_fcc[] =		"Over-rides default path for sent-mail folde
+ CONF_TXT_T cf_text_default_saved[] =	"Over-rides default path for saved-msg folder, e.g. =saved-messages (using 1st\n# folder collection dir) or ={host2}saved-mail or =\"\" (to suppress saving).\n# Default: saved-messages (Unix) or SAVEMAIL.MTX (PC) in default collection.";
+ 
+ CONF_TXT_T cf_text_postponed_folder[] =	"Over-rides default path for postponed messages folder, e.g. =pm (which uses\n# first folder collection dir) or ={host4}pm (using home dir on host4).\n# Default: postponed-msgs (Unix) or POSTPOND.MTX (PC) in default fldr coltn.";
++CONF_TXT_T cf_text_notebook_folder[] =	"Folder for notes (e.g. Notebook or {imap.example.com/ssl}Notebook).\n# Leave unset to disable Notebook.";
+ 
+ CONF_TXT_T cf_text_mail_directory[] =	"Alpine compares this value with the first folder collection directory.\n# If they match (or no folder collections are defined), and the directory\n# does not exist, Alpine will create and use it. Default: ~/mail";
+ 
+@@ -515,6 +516,8 @@ static struct variable variables[] = {
+ 	"Default Saved Message Folder",	cf_text_default_saved},
+ {"postponed-folder",			0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0,
+ 	NULL,			cf_text_postponed_folder},
++{"notebook-folder",			0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0,
++	"Notebook Folder",	cf_text_notebook_folder},
+ {"read-message-folder",			0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0,
+ 	NULL,			cf_text_read_message_folder},
+ {"form-letter-folder",			0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0,
+@@ -2118,6 +2121,7 @@ init_vars(struct pine *ps, void (*cmds_f) (struct pine *, char **))
+     set_current_val(&vars[V_KBLOCK_PASSWD_COUNT], TRUE, TRUE);
+     set_current_val(&vars[V_DEFAULT_FCC], TRUE, TRUE);
+     set_current_val(&vars[V_POSTPONED_FOLDER], TRUE, TRUE);
++    set_current_val(&vars[V_NOTEBOOK_FOLDER], TRUE, TRUE);
+     set_current_val(&vars[V_TRASH_FOLDER], TRUE, TRUE);
+     set_current_val(&vars[V_READ_MESSAGE_FOLDER], TRUE, TRUE);
+     set_current_val(&vars[V_FORM_FOLDER], TRUE, TRUE);
+@@ -2925,6 +2929,8 @@ feature_list(int index)
+ 	 F_ALLOW_CHANGING_FROM, h_config_allow_chg_from, PREF_COMP, 1},
+ 	{"alternate-compose-menu", NULL,
+ 	 F_ALT_COMPOSE_MENU, h_config_alt_compose_menu, PREF_COMP, 0},
++	{"alternate-notebook-menu", "Alternate Notebook (=) Menu",
++	 F_ALT_NOTEBOOK_MENU, h_config_alt_notebook_menu, PREF_COMP, 0},
+ 	{"alternate-role-menu", "Alternate Role (#) Menu",
+ 	 F_ALT_ROLE_MENU, h_config_alt_role_menu, PREF_COMP, 0},
+ 	{"compose-cancel-confirm-uses-yes", NULL,
+@@ -7873,6 +7879,8 @@ config_help(int var, int feature)
+ 	return(h_config_def_save_folder);
+       case V_POSTPONED_FOLDER :
+ 	return(h_config_postponed_folder);
++      case V_NOTEBOOK_FOLDER :
++	return(h_config_notebook_folder);
+       case V_READ_MESSAGE_FOLDER :
+ 	return(h_config_read_message_folder);
+       case V_FORM_FOLDER :
+diff --git a/pith/conf.h b/pith/conf.h
+index 6772f9c405a82a9d96ce08eb35a027748e94e0d9..1a2840edab33829e3710f1920d00a8ba2213c0f7 100644
+--- a/pith/conf.h
++++ b/pith/conf.h
+@@ -104,6 +104,7 @@
+ #define GLO_DEFAULT_SAVE_FOLDER	     vars[V_DEFAULT_SAVE_FOLDER].global_val.p
+ #define VAR_POSTPONED_FOLDER	     vars[V_POSTPONED_FOLDER].current_val.p
+ #define GLO_POSTPONED_FOLDER	     vars[V_POSTPONED_FOLDER].global_val.p
++#define VAR_NOTEBOOK_FOLDER	     vars[V_NOTEBOOK_FOLDER].current_val.p
+ #define VAR_MAIL_DIRECTORY	     vars[V_MAIL_DIRECTORY].current_val.p
+ #define GLO_MAIL_DIRECTORY	     vars[V_MAIL_DIRECTORY].global_val.p
+ #define VAR_READ_MESSAGE_FOLDER	     vars[V_READ_MESSAGE_FOLDER].current_val.p
+diff --git a/pith/conftype.h b/pith/conftype.h
+index f2254f4cbd18fba235e39984b71e887c20e22d9f..f09d7f0eae8deb325ca3684bae1e3884cfde2e09 100644
+--- a/pith/conftype.h
++++ b/pith/conftype.h
+@@ -44,6 +44,7 @@ typedef	enum {    V_PERSONAL_NAME = 0
+ 		, V_DEFAULT_FCC
+ 		, V_DEFAULT_SAVE_FOLDER
+ 		, V_POSTPONED_FOLDER
++		, V_NOTEBOOK_FOLDER
+ 		, V_READ_MESSAGE_FOLDER
+ 		, V_FORM_FOLDER
+ 		, V_TRASH_FOLDER
+@@ -533,6 +534,7 @@ typedef enum {
+ 	F_ALT_COMPOSE_MENU,
+ 	F_ALT_REPLY_MENU,
+ 	F_ALT_ROLE_MENU,
++	F_ALT_NOTEBOOK_MENU,
+ 	F_ALWAYS_SPELL_CHECK,
+ 	F_QUELL_TIMEZONE,
+ 	F_QUELL_USERAGENT,
+diff --git a/pith/pine.hlp b/pith/pine.hlp
+index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3ffce8c57 100644
+--- a/pith/pine.hlp
++++ b/pith/pine.hlp
+@@ -5314,6 +5314,7 @@ There are also additional details on
+ <li><a href="h_config_allow_chg_from">FEATURE: <!--#echo var="FEAT_allow-changing-from"--></a>
+ <li><a href="h_config_allow_talk">FEATURE: <!--#echo var="FEAT_allow-talk"--></a>
+ <li><a href="h_config_alt_compose_menu">FEATURE: <!--#echo var="FEAT_alternate-compose-menu"--></a>
++<li><a href="h_config_alt_notebook_menu">FEATURE: <!--#echo var="FEAT_alternate-notebook-menu"--></a>
+ <li><a href="h_config_alt_role_menu">FEATURE: <!--#echo var="FEAT_alternate-role-menu"--></a>
+ <li><a href="h_config_alt_reply_menu">FEATURE: <!--#echo var="FEAT_alternate-reply-menu"--></a>
+ <li><a href="h_config_force_low_speed">FEATURE: <!--#echo var="FEAT_assume-slow-link"--></a>
+@@ -5698,6 +5699,7 @@ There are also additional details on
+ <li><a href="h_config_print_command">OPTION: <!--#echo var="VAR_personal-print-command"--></a>
+ <li><a href="h_config_post_char_set">OPTION: <!--#echo var="VAR_posting-character-set"--></a>
+ <li><a href="h_config_postponed_folder">OPTION: <!--#echo var="VAR_postponed-folder"--></a>
++<li><a href="h_config_notebook_folder">OPTION: <!--#echo var="VAR_notebook-folder"--></a>
+ <li><a href="h_config_print_font_char_set">OPTION: Print-Font-Char-Set</a>
+ <li><a href="h_config_print_font_name">OPTION: Print-Font-Name</a>
+ <li><a href="h_config_print_font_size">OPTION: Print-Font-Size</a>
+@@ -6652,6 +6654,9 @@ This is the subject of the first message in the thread.</DD>
+ </HEAD>
+ <BODY>                 
+ <H1>MESSAGE INDEX COMMANDS</H1>
++In the configured <A HREF="h_config_notebook_folder">Notebook Folder</A>,
++highlight a note and press <B>Ctrl-E</B> to edit it.
++<P>
+ <!--chtml if pinemode="function_key"-->
+ Available&nbsp;&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Available&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;2<BR>
+ -------------------------------&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;-----------------------------<BR>
+@@ -6821,6 +6826,9 @@ size of the message.</DD><P>
+ </HEAD>
+ <BODY>
+ <H1>MESSAGE TEXT SCREEN</H1>
++In the configured <A HREF="h_config_notebook_folder">Notebook Folder</A>,
++press <B>Ctrl-E</B> to edit the displayed note.
++<P>
+ <!--chtml if pinemode="function_key"-->
+ Available&nbsp;&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Available&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;2<BR>
+ -------------------------------&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;------------------------------<BR>
+@@ -24066,6 +24074,33 @@ details on the syntax of folder definitions.
+ &lt;End of help on this topic&gt;
+ </BODY>
+ </HTML>
++====== h_config_notebook_folder =====
++<HTML>
++<HEAD><TITLE>OPTION: Notebook Folder</TITLE></HEAD>
++<BODY>
++<H1>Notebook Folder</H1>
++Set this to a dedicated folder for notes. A simple name such as
++<SAMP>Notebook</SAMP> uses your default save collection. You can also use
++an absolute local path or an explicit IMAP folder such as
++<SAMP>{imap.example.com:993/ssl/user=me@example.com}Notebook</SAMP>.
++Leave this setting empty to disable Notebook.
++<P>
++With <A HREF="h_config_alt_compose_menu">Alternate Compose Menu</A> enabled,
++press <B>C</B> then <B>B New Note</B> to start a blank note. With
++<A HREF="h_config_alt_notebook_menu">Alternate Notebook (=) Menu</A> enabled,
++<B>=</B> starts a blank note from any screen where the <B>#</B> Role command is available.
++<P>
++To edit an existing note, open the configured Notebook folder. Highlight a
++note in the Message Index and press <B>Ctrl-E</B>, or press <B>Enter</B> to
++view the note and then press <B>Ctrl-E</B>. Notebook edits plain-text messages
++and multipart/mixed messages with a plain-text first part.
++<P>
++<B>Ctrl-X</B> saves to the Notebook folder; it never sends mail. After an
++edit is saved, the previous version is marked deleted, not expunged. You
++can undelete it until the folder is expunged. Canceling or failing to save
++leaves the previous version intact.
++</BODY>
++</HTML>
+ ====== h_config_postponed_folder =====
+ <HTML>
+ <HEAD>
+@@ -31376,6 +31411,18 @@ setRole, for selecting a role to apply to a composition.
+ &lt;End of help on this topic&gt;
+ </BODY>
+ </HTML>
++====== h_config_alt_notebook_menu =====
++<HTML>
++<HEAD><TITLE>FEATURE: Alternate Notebook (=) Menu</TITLE></HEAD>
++<BODY>
++<H1>Alternate Notebook (=) Menu</H1>
++Press <B>=</B> to start a blank note wherever <B>#</B> can start a role
++composition. This shortcut requires a configured
++<A HREF="h_config_notebook_folder">Notebook Folder</A>, but does not require
++Alternate Compose Menu. To edit, press <B>Ctrl-E</B> on a note in the
++configured folder's Message Index or Message View.
++</BODY>
++</HTML>
+ ====== h_config_alt_role_menu =====
+ <HTML>
+ <HEAD>
+@@ -39301,6 +39348,9 @@ be entered again later in order to unlock the keyboard.
+ ========== h_compose_default ==========
+ N, compose a new message. R, set a role.
+ ^C to cancel.
++========== h_compose_with_notebook ==========
++B starts a new note. N starts a message, R sets a role.
++I, P and F resume interrupted or postponed mail or use a form, if offered.
+ ========== h_untranslatable ==========
+ Send using UTF-8 character set; Send but replace untranslatable characters
+ with question marks; return to the composer; or cancel message altogether.
+diff --git a/pith/reply.c b/pith/reply.c
+index 7c973a71c3573b74c2e52ea50c91bdb64445d024..8fd94204f5024e12321bb1b611e3a1d3570f4c6c 100644
+--- a/pith/reply.c
++++ b/pith/reply.c
+@@ -3098,6 +3098,14 @@ will be queued.
+  ----*/
+ int
+ fetch_contents(MAILSTREAM *stream, long int msgno, char *section, struct mail_bodystruct *body)
++{
++    return(fetch_contents_with_flags(stream, msgno, section, body, NIL));
++}
++
++
++int
++fetch_contents_with_flags(MAILSTREAM *stream, long int msgno, char *section,
++			  struct mail_bodystruct *body, long flags)
+ {
+     char *tp;
+     int   got_one = 0;
+@@ -3126,7 +3134,7 @@ fetch_contents(MAILSTREAM *stream, long int msgno, char *section, struct mail_bo
+ 	do {
+ 	    snprintf(subp, sizeof(subsection)-(subp-subsection), "%d", n++);
+ 	    subsection[sizeof(subsection)-1] = '\0';
+-	    got_one  = fetch_contents(stream, msgno, subsection, &part->body);
++	    got_one  = fetch_contents_with_flags(stream, msgno, subsection, &part->body, flags);
+ 	    last_one = MIN(last_one, got_one);
+ 	}
+ 	while((part = part->next) != NULL);
+@@ -3146,7 +3154,7 @@ fetch_contents(MAILSTREAM *stream, long int msgno, char *section, struct mail_bo
+ 						    EDIT_ACCESS);
+ 	    if(body->contents.text.data
+ 	       && (tp = pine_mail_fetch_body(stream, msgno, section,
+-				       &body->size.bytes, NIL))){
++				       &body->size.bytes, flags))){
+ 	        so_truncate((STORE_S *)body->contents.text.data, 
+ 			    body->size.bytes + 2048);
+ 		so_nputs((STORE_S *)body->contents.text.data, tp,
+@@ -3167,7 +3175,7 @@ fetch_contents(MAILSTREAM *stream, long int msgno, char *section, struct mail_bo
+ 	body->contents.text.data = (void *)so_get(PART_SO_TYPE,NULL,EDIT_ACCESS);
+ 	if(body->contents.text.data
+ 	   && (tp=pine_mail_fetch_body(stream, msgno, section,
+-				       &body->size.bytes, NIL))){
++				       &body->size.bytes, flags))){
+ 	    so_truncate((STORE_S *)body->contents.text.data, 
+ 			    body->size.bytes + 2048);
+ 	    so_nputs((STORE_S *)body->contents.text.data, tp,
+diff --git a/pith/reply.h b/pith/reply.h
+index 3a0179966968c8eb86432fca5774d7c6d9e60860..eb34f9bba44b761e058cdd5898e1a65944e0493e 100644
+--- a/pith/reply.h
++++ b/pith/reply.h
+@@ -88,6 +88,7 @@ int	    sigdash_strip(long, char *, LT_INS_S **, void *);
+ char	   *body_partno(MAILSTREAM *, long, BODY *);
+ char	   *partno(BODY *, BODY *);
+ int	    fetch_contents(MAILSTREAM *, long, char *, BODY *);
++int	    fetch_contents_with_flags(MAILSTREAM *, long, char *, BODY *, long);
+ BODY	   *copy_body(BODY *, BODY *);
+ PARAMETER  *copy_parameters(PARAMETER *);
+ ENVELOPE   *copy_envelope(ENVELOPE *);
+diff --git a/scripts/notebook-smoke.py b/scripts/notebook-smoke.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc7315c3bf23b81be53321cc5cb39805f6caa2c5
+--- /dev/null
++++ b/scripts/notebook-smoke.py
+@@ -0,0 +1,227 @@
++"""Exercise Notebook using temporary local mboxes and a terminal.
++
++Run from the source root: python3 scripts/notebook-smoke.py alpine/alpine
++"""
++
++import errno
++from email.message import EmailMessage
++import fcntl
++import mailbox
++import os
++from pathlib import Path
++import pty
++import re
++import select
++import signal
++import struct
++import sys
++import tempfile
++import termios
++import time
++
++
++class Alpine:
++    def __init__(self, binary, home, folder=None):
++        self.pending = b""
++        self.pid, self.fd = pty.fork()
++        if not self.pid:
++            os.chdir(home)
++            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
++            args = [binary, "-p", str(home / ".pinerc")]
++            if folder is not None:
++                args += ["-i", "-f", str(folder)]
++            os.execve(binary, args,
++                      {**os.environ, "HOME": str(home), "TERM": "xterm", "LC_ALL": "C"})
++
++    def keys(self, text):
++        os.write(self.fd, text)
++
++    def expect(self, text, timeout=15):
++        end = time.monotonic() + timeout
++        while True:
++            # Alpine may change colors or move the cursor around text in the status line.
++            self.pending = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", self.pending)
++            pos = self.pending.find(text)
++            if pos >= 0:
++                self.pending = self.pending[pos + len(text):]
++                return
++            left = end - time.monotonic()
++            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
++                break
++            try:
++                chunk = os.read(self.fd, 65536)
++            except OSError as exc:
++                if exc.errno != errno.EIO:
++                    raise
++                break
++            if not chunk:
++                break
++            self.pending += chunk
++        raise AssertionError(f"Expected {text!r}; last terminal output: {self.pending[-1800:]!r}")
++
++    def stop(self):
++        if self.pid is not None:
++            os.kill(self.pid, signal.SIGHUP)
++            os.waitpid(self.pid, 0)
++        os.close(self.fd)
++
++    def quit(self):
++        self.keys(b"q")
++        end = time.monotonic() + 10
++        while time.monotonic() < end:
++            pid, status = os.waitpid(self.pid, os.WNOHANG)
++            if pid:
++                self.pid = None
++                assert status == 0, f"Alpine exited with status {status}"
++                return
++            if select.select([self.fd], [], [], 0.1)[0]:
++                try:
++                    os.read(self.fd, 65536)
++                except OSError as exc:
++                    if exc.errno != errno.EIO:
++                        raise
++        raise AssertionError("Alpine did not quit")
++
++
++def main(binary):
++    with tempfile.TemporaryDirectory(prefix="alpine-notebook-") as temp:
++        home = Path(temp).resolve()
++        collection = home / "mail"
++        collection.mkdir()
++        notebook = collection / "Research"
++        notebook.touch()
++        decoy = home / notebook.name  # Same folder name, different mailbox.
++        (home / "INBOX").touch()
++        (home / "Drafts").touch()
++        (home / ".pinerc").write_text(
++            f"inbox-path={home / 'INBOX'}\nnotebook-folder={notebook.name}\n"
++            f"folder-collections=Test {collection}/[]\n"
++            f"postponed-folder={home / 'Drafts'}\n"
++            "last-version-used=9.99\nuser-domain=example.invalid\n"
++            "sendmail-path=/usr/bin/false\n"
++            "display-character-set=UTF-8\nkeyboard-character-set=UTF-8\n"
++            "feature-list=alternate-compose-menu,alternate-notebook-menu,quit-without-confirm,"
++            "no-use-system-translation,expunge-only-manually\n"
++        )
++        client = Alpine(binary, home)
++        try:
++            client.expect(b"MAIN MENU")
++            client.keys(b"c")
++            client.expect(b"Choose a compose method")
++            client.keys(b"b")
++            client.expect(b"NEW NOTE")
++            client.keys(b"Notebook smoke test\r\rfirst line\r> literal quote\x18")
++            client.expect(b"MAIN MENU")
++
++            client.keys(b"=")
++            client.expect(b"NEW NOTE")
++            client.keys(b"Other note\r\rnot the selected note\x18")
++            client.expect(b"MAIN MENU")
++            client.quit()
++        finally:
++            client.stop()
++
++        client = Alpine(binary, home, notebook)
++        try:
++            client.expect(b"MESSAGE INDEX")
++            client.keys(b"pp\x05")
++            client.expect(b"EDIT NOTE")
++            client.expect(b"> literal quote")
++            client.keys(b"\x03")
++            client.expect(b"Cancel message")
++            client.keys(b"y")
++            client.expect(b"Note not saved")
++            assert len(mailbox.mbox(notebook, create=False)) == 2
++
++            client.keys(b"\x05")
++            client.expect(b"EDIT NOTE")
++            parked = home / "ParkedNotebook"
++            notebook.rename(parked)
++            notebook.mkdir()
++            client.keys(b"\x16\x05\rsecond version\x18")
++            client.expect(b"EDIT NOTE")  # failed append must reopen the editor
++            persisted = list(mailbox.mbox(parked, create=False))
++            assert len(persisted) == 2 and all("D" not in msg.get_flags() for msg in persisted)
++            notebook.rmdir()
++            parked.rename(notebook)
++            client.keys(b"\x18")  # retry without retyping the edit
++            client.expect(b"MESSAGE INDEX")
++            client.quit()
++        finally:
++            client.stop()
++
++        messages = list(mailbox.mbox(notebook, create=False))
++        assert len(messages) == 3, "save must append, not expunge"
++        old, other, new = messages
++        assert old["Subject"] == new["Subject"] == "Notebook smoke test"
++        assert "D" in old.get_flags() and "D" not in new.get_flags()
++        assert other["Subject"] == "Other note" and "D" not in other.get_flags()
++        assert b"first line\n> literal quote" in new.get_payload(decode=True)
++        assert b"second version" in new.get_payload(decode=True)
++        assert all(msg["To"] is None and msg["Fcc"] is None for msg in messages)
++        assert not (home / "Drafts").stat().st_size
++
++        # An existing Fcc-style MIME message should edit without losing its data.
++        fixture = EmailMessage()
++        fixture["From"] = "notes@example.invalid"
++        fixture["To"] = "notes@example.invalid"
++        fixture["Subject"] = "Existing MIME note"
++        fixture.set_content("Plain body: caf\N{LATIN SMALL LETTER E WITH ACUTE}\n")
++        fixture.add_attachment(b"\x00\x01\xff", maintype="application", subtype="octet-stream",
++                               filename="sample.bin")
++        box = mailbox.mbox(notebook, create=False)
++        box.add(fixture)
++        box.close()
++
++        box = mailbox.mbox(decoy)
++        box.add(fixture)
++        box.close()
++        client = Alpine(binary, home, decoy)
++        try:
++            client.expect(b"MESSAGE INDEX")
++            client.keys(b"\x05")
++            client.expect(b"not defined for this screen")
++            for screen in (b"MESSAGE INDEX", b"MESSAGE TEXT"):
++                if screen == b"MESSAGE TEXT":
++                    client.keys(b"\r")
++                    client.expect(screen)
++                client.keys(b"=")
++                client.expect(b"NEW NOTE")
++                client.keys(b"\x03")
++                client.expect(b"Cancel message")
++                client.keys(b"y")
++                client.expect(screen)
++            client.quit()
++        finally:
++            client.stop()
++
++        client = Alpine(binary, home, notebook)
++        try:
++            client.expect(b"MESSAGE INDEX")
++            client.keys(b"nnnn\r")
++            client.expect(b"MESSAGE TEXT")
++            client.keys(b"\x05")
++            client.expect(b"EDIT NOTE")
++            client.keys(b"\x18")
++            client.expect(b"MESSAGE TEXT")
++            client.quit()
++        finally:
++            client.stop()
++
++        messages = list(mailbox.mbox(notebook, create=False))
++        assert len(messages) == 5
++        old, new = messages[-2:]
++        assert old["Subject"] == new["Subject"] == "Existing MIME note"
++        assert "D" in old.get_flags() and "D" not in new.get_flags()
++        assert new["To"] is None
++        text, attachment = new.get_payload()
++        actual_text = text.get_payload(decode=True).decode(text.get_content_charset()).strip()
++        expected_text = fixture.get_body().get_content().strip()
++        assert actual_text == expected_text, (actual_text, expected_text)
++        assert attachment.get_filename() == "sample.bin"
++        assert attachment.get_payload(decode=True) == b"\x00\x01\xff"
++        print("Notebook smoke test passed")
++
++
++if __name__ == "__main__":
++    main(str(Path(sys.argv[1]).resolve()))

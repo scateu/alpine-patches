@@ -1,0 +1,87 @@
+Alpine - as notebook
+
+Goal: add 'evernote' fashioned note-taking functionality to alpine. take advantage of alpine's robust IMAP.
+
+background:
+ - I have being adding a role in alpine to achieve this 
+	 - from: <note@example.com>  to: <note@example.com> 
+	 - when this role selected, no SMTP will be used, and Fcc will be automatically set to '{myemail@gmail.com}INBOX.Notebook'
+	 - I write and write, and press Control-X to send. The email will Fcc to 'Notebook' folder in my IMAP server. a.k.a, imap injection.
+the problem is .. i
+
+1. It's easy to write, but not easy to modify; I reply the email in 'Notebook' folder, and by the role which will auto engage when I am in that folder, the reply email will also has no SMTP server and only Fcc folder. Then I'll modify, by removing the '>' quotation and Control-X, then delete the previous version.
+
+
+If there's a 'Edit as New' function, like Draft folder
+
+```
+Postponed Folder                    = Drafts
+```
+
+say, let's add a new configuration:
+
+```
+Notebook Folder                    = Notebook
+Notebook Folder                    = {imap.gmail.com:993/ssl/user=myemail@gmail.com}Notebook
+```
+
+Then, add a sub command under 'C  Compose message'
+
+```
+Choose a compose method from the menu below :                                                                                                                              
+ ? Help                     N [New]                      R setRole                                                                                                         
+^C Cancel                   P Postponed				B noteBook
+```
+
+And add a global key `+` just like `#`:
+
+```
+[X]  Alternate Compose Menu                                                
+[X]  Alternate Role (#) Menu
+[ ]  Alternate Notebook (+) Menu
+```
+
+
+--- Google AI's thought:
+
+```
+Option 2: Patching Alpine's Source Code (Your Exact Design)
+
+If you want to build the exact Notebook Folder config variable, B noteBook compose submenu, and + shortcut into Alpine, you will need to compile Alpine from source (available via Eduardo Chappa's repo at repo.or.cz/alpine.git) and modify four core files in the alpine/ directory:
+1. pith/conf.h & pith/conf.c (Configuration Variables)
+	• Register V_NOTEBOOK_FOLDER in the VariableIndex enum (pith/conf.h).
+	• Add "notebook-folder" to the variables[] array in pith/conf.c alongside postponed-folder so it appears in Setup -> Config.
+	• Register the feature flag F_ALT_NOTEBOOK_MENU ("alternate-notebook-menu") in pith/conftype.h and pith/conf.c to enable your [ ] Alternate Notebook (+) Menu checkbox.
+2. alpine/mailcmd.c (The C Compose Submenu)
+	• Locate compose_mail() (or the alt_compose_menu prompt handler).
+	• Expand the ESC_KEY / option list to include 'b' / 'B' (noteBook).
+	• When 'B' is pressed, open the folder defined in ps_global->VAR_NOTEBOOK_FOLDER and invoke postpone_prompt() / continue_postponed() logic against that specific folder stream instead of VAR_POSTPONED_FOLDER.
+3. alpine/mailindx.c & alpine/keymenu.c (The + Global Shortcut)
+	• In keymenu.c, bind '+' in the index/view keymaps (similar to '#' for ROLE_COMPOSE).
+	• In mailindx.c (index_command_proc), handle the + action to jump straight into the VAR_NOTEBOOK_FOLDER compose/resume flow.
+4. Auto-Delete on Save (alpine/send.c)
+	• Look at how postpone_outgoing() handles deleting the previous UID (mail_flag(..., "\\Deleted")) when resuming a draft, and replicate that cleanup when a note from VAR_NOTEBOOK_FOLDER is re-saved via Ctrl-X (Fcc).
+```
+
+
+ - alpine repo cloned from https://repo.or.cz/alpine.git
+ - brew recipe: wget-ed: https://github.com/Homebrew/homebrew-core/raw/4707dbcbf6457b1735ca94d94a9a8fa70506cb9c/Formula/a/alpine.rb
+
+Your workdir: ~/alpine-note
+
+---
+
+update: Dec 3, 12:19pm
+
+1. `+` edit: will only edit one note, couldn't select;  and I recommend just do not have a 'edit' subcommand under '+'
+2. change that '+' to '='. then add '=' work under any screen, just like '#' do.  -- to compose a new note
+3. when in folder 'Notebook', or any folder that being set by 'Notebook Folder', ad 
+
+There are three ways to fast draft a new note
+1. C - B
+2. '='
+
+To edit, (update those tooltip please)
+1. in 'Notebook' folder's index, press 'Ctrl-E'
+2. in 'Notebook' folder's email item, press 'Enter' to show email, then press 'Ctrl-E'
+
