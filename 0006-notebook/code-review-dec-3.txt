@@ -1,0 +1,24 @@
+By google search box:
+
+
+This is a super clean, idiomatic, and defensive C patch. You avoided the biggest pitfalls in Alpine/c-client programming—specifically around MAILSTREAM identity, character encoding loss, and non-atomic IMAP operations.
+Here is a breakdown of what works well and a couple of minor edge cases to keep an eye on when you test against live IMAP (like Gmail).
+
+What You Did Really Well
+
+• Safe IMAP Replacement (retire_notebook_note): Validating both uid_validity and mail_msgno(stream, uid) before setting \Deleted, and only doing so after append_notebook_note() succeeds, guarantees you won't accidentally delete a note if the IMAP connection drops mid-save.
+• Data Loss Prevention (PICOWRITEC_STRICT + FT_PEEK | DT_NODFILTER): Most people hacking on Alpine forget that detach() runs display filters or converts unknown characters to ?. Using PICOWRITEC_STRICT to abort loading rather than silently corrupting UTF-8/binary characters is great defensive design.
+• Stream Identity (is_notebook_folder): Checking same_stream_and_mailbox(path, stream) instead of string-matching display names ensures Ctrl-E safely falls back to S/MIME Security outside the configured Notebook folder.
+• UX Pivot (= and Ctrl-E): Moving from + (which conflicts with Alpine's default zoom/paging or custom commands in some views) to = mirroring # (Role), and putting Ctrl-E directly in the index/view without a separate picker, fits Alpine's mental model natively.
+
+Two Edge Cases to Watch on Live IMAP (e.g., Gmail)
+
+1. Duplicate fetch_contents_with_flags on Part 1 (load_notebook_note)
+In load_notebook_note():
+	• First, you extract part "1" via detach(stream, raw, "1", ...) into so.
+	• Then, if (*body)->type == TYPEMULTIPART, you call fetch_contents_with_flags(stream, raw, NULL, *body, FT_PEEK).
+	• What happens: fetch_contents_with_flags recursively iterates through all parts starting at 1 (n++), which allocates a new STORE_S and re-downloads part 1 over IMAP (overwriting text->contents.text.data that you just populated via detach()), and leaves its original text->encoding (e.g., ENCBASE64 or ENCQUOTEDPRINTABLE) instead of the ENCOTHER UTF-8 STORE_S you set up.
+	• Fix: If (*body)->type == TYPEMULTIPART, either skip part 1 in fetch_contents_with_flags (e.g., loop starting at part = (*body)->nested.part->next with n = 2), or save/restore text->contents.text.data around the call.
+2. Gmail's All Mail / Sent Behavior on IMAP APPEND
+	• When write_fcc() appends a message with a From: header matching your Gmail address, Gmail's IMAP server automatically adds the \Sent label (so your notes will appear in Sent Mail as well as your Notebook label).
+	• Similarly, when retire_notebook_note() flags the old version \Deleted in [Gmail]/Notebook (or Notebook), Gmail removes the Notebook label upon expunge, though the old revision will remain in [Gmail]/All Mail unless Gmail's IMAP settings are configured to move deleted items to Trash.
