@@ -91,3 +91,5 @@ To edit, (update those tooltip please)
 Dec 3, 2026  14:47
 
 result: https://asciinema.org/a/tbws7uFbgSqGFCcF
+
+大致就是给alpine增加了一个选项，可以指定一个文件夹作为Notebook  (就像Drafts那样)，全局按等号(=)可以快速写一个note，按Ctrl-E可以编辑(像Thunderbird的Edit as New)
