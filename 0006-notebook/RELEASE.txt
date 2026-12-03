@@ -1,0 +1,88 @@
+Hi folks,
+
+I was using alpine in the last ten years. The first thing I do on computer is to 
+open alpine.
+
+The IMAP function in alpine never fails, the robustest thing I ever used.
+
+During the last few years, I developed a new usage -- write important note with 
+alpine, then save it to IMAP server and sync across multiple computers.
+
+What I did:
+1. a new role (#) that has no SMTP (point to a dummy one) and Fcc to Notebook/ 
+   folder.  -- Why not 'Notes'? Because that name is occupied by Apple Mail's 
+   Notes.app.  By the way, Apple Notes defaults use IMAP as storage, which is 
+   quite brilliant.
+2. Press #, then choose that role, and write and Ctrl-X
+
+It's working very well, except you can not edit quite easily.
+
+So, with the help of AI, I patched alpine to support this fashion:
+
+1. Two new configurations
+
+Notebook Folder                   = Notebook
+[X]  Alternate Notebook (=) Menu                                           
+
+2. '=' works globally as '#' to Compose a note, Ctrl-X to save to 'Notebook'
+
+3. 'C' then note'B'ook also works the same way as '='
+
+
+
+You may see a screencast at https://asciinema.org/a/tbws7uFbgSqGFCcF
+
+The patch is in  
+https://github.com/scateu/alpine-patches/tree/master/0006-notebook
+
+
+Any idea would be welcomed!
+
+
+The help text:
+                                                                            
+1. Notebook Folder
+
+Set this to a dedicated folder for notes. A simple name such as Notebook uses 
+your default save collection. You can also use an absolute local path or an 
+explicit IMAP folder such as 
+{imap.example.com:993/ssl/user=me@example.com}Notebook. Leave this setting empty 
+to disable Notebook.
+
+With Alternate Compose Menu enabled, press C then B New Note to start a blank 
+note. With Alternate Notebook (=) Menu enabled, = starts a blank note from any 
+screen where the # Role command is available.
+
+To edit an existing note, open the configured Notebook folder. Highlight a note 
+in the Message Index and press Ctrl-E, or press Enter to view the note and then 
+press Ctrl-E. Notebook edits plain-text messages and multipart/mixed messages 
+with a plain-text first part.
+
+Ctrl-X saves to the Notebook folder; it never sends mail. After an edit is 
+saved, the previous version is marked deleted, not expunged. You can undelete it 
+until the folder is expunged. Canceling or failing to save leaves the previous 
+version intact.
+
+
+
+2.                       Alternate Notebook (=) Menu
+
+Press = to start a blank note wherever # can start a role composition. This 
+shortcut requires a configured Notebook Folder, but does not require Alternate 
+Compose Menu. To edit, press Ctrl-E on a note in the configured folder's Message 
+Index or Message View.
+
+
+
+
+Best regards,
+
+-- 
+Wang Kang
+Blog: http://scateu.me
+Fingerprint: 011F 0492 97D6 5D75 8AC4  6458 D43F 3CE2 3353 B7BD
+HAM Callsign: BH1RLW
+_______________________________________________
+Alpine-info mailing list
+Alpine-info@u.washington.edu
+http://mailman23.u.washington.edu/mailman/listinfo/alpine-info
