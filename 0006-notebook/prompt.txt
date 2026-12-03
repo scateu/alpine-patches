@@ -85,3 +85,9 @@ To edit, (update those tooltip please)
 1. in 'Notebook' folder's index, press 'Ctrl-E'
 2. in 'Notebook' folder's email item, press 'Enter' to show email, then press 'Ctrl-E'
 
+
+----
+
+Dec 3, 2026  14:47
+
+result: https://asciinema.org/a/tbws7uFbgSqGFCcF
