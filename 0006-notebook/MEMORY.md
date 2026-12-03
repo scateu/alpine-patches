@@ -9,13 +9,14 @@ contract and safety model see [DESIGN.md](DESIGN.md).
 - `~/alpine-note/alpine` is the upstream Alpine checkout. Its baseline for
   this patch is `d491a58dc67bb1cd61d5997df7e670ef3b9cf7cd` (Alpine `2.29.99`).
 - `~/alpine-note/alpine-patches` is a separate patch archive repository.
-  [0006-notebook.patch](0006-notebook.patch) is a complete Git diff against
-  that upstream baseline, including `scripts/notebook-smoke.py`. It was
-  produced from a temporary Git index so the source checkout's real index
-  was not changed. The archive does not include a compiled binary, caches,
-  credentials, or machine-local logs.
+  [0006-notebook.patch](0006-notebook.patch) contains the implementation diff
+  against that upstream baseline. [notebook-smoke.py](notebook-smoke.py) is
+  kept beside the patch and is not installed into the Alpine source tree
+  by `git apply`. The source checkout's real index was not changed. The
+  archive does not include a compiled binary, caches, credentials, or
+  machine-local logs.
 - Patch SHA-256:
-  `d9adf33bb39ca4c65061509726e3c56a5d4685a91d7e9c4b976881e9db43e08d`.
+  `4d3ae1b0b1b77b727797bbf99e9690170264ba8969159f5d725fac863fba10ee`.
 - This is a patch for the source revision above, not a backport to the
   Homebrew formula's stable Alpine `2.26` tarball. Neither the formula nor
   the existing patches `0001`–`0005` were modified by the Notebook work.
@@ -65,7 +66,7 @@ ssl=$(brew --prefix openssl@3)
   --without-ldap --without-krb5
 make c-client
 make -j6
-python3 scripts/notebook-smoke.py alpine/alpine
+python3 ../alpine-patches/0006-notebook/notebook-smoke.py alpine/alpine
 ```
 
 These commands run from the Alpine source root. The dev binary is
