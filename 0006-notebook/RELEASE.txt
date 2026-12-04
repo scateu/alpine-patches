@@ -19,10 +19,11 @@ It's working very well, except you can not edit quite easily.
 
 So, with the help of AI, I patched alpine to support this fashion:
 
-1. Two new configurations
+1. Three new configurations
 
 Notebook Folder                   = Notebook
 [X]  Alternate Notebook (=) Menu                                           
+[X]  Notebook Headers Compatible with Apple Notes                                                                                                                    
 
 2. '=' works globally as '#' to Compose a note, Ctrl-X to save to 'Notebook'
 
@@ -54,9 +55,10 @@ note. With Alternate Notebook (=) Menu enabled, = starts a blank note from any
 screen where the # Role command is available.
 
 To edit an existing note, open the configured Notebook folder. Highlight a note 
-in the Message Index and press Ctrl-E, or press Enter to view the note and then 
-press Ctrl-E. Notebook edits plain-text messages and multipart/mixed messages 
-with a plain-text first part.
+in the Message Index and press Ctrl-E, or press Enter to view the note and then press 
+Ctrl-E. Notebook edits plain-text messages and multipart/mixed messages with a plain-text 
+first part. Enable Notebook Headers Compatible with Apple Notes to edit HTML 
+notes as plain text and add Apple Notes headers when saving.
 
 Ctrl-X saves to the Notebook folder; it never sends mail. After an edit is 
 saved, the previous version is marked deleted, not expunged. You can undelete it 
@@ -72,6 +74,16 @@ shortcut requires a configured Notebook Folder, but does not require Alternate
 Compose Menu. To edit, press Ctrl-E on a note in the configured folder's Message 
 Index or Message View.
 
+
+3.                  Notebook Headers Compatible with Apple Notes                                                                  
+Use this option with a Notebook Folder backed by an IMAP Notes mailbox. On save, 
+Alpine adds the Apple mail-note type, a note UUID and a creation date. Editing 
+preserves the existing UUID and creation date when present. It does not use iCloud Notes sync.
+
+HTML note bodies are converted to plain text when you edit them. Saving stores plain text, so 
+rich formatting and inline layout are not preserved. Inline images are 
+dropped and replaced with [Image removed]. Separate attachments are kept. Opening or canceling 
+an edit does not replace the original. This setting does not affect regular email.                                                                                       
 
 
 
