@@ -225,7 +225,7 @@ index 859fd1b6eb9694005787ca620cc3f9d1c5638189..aacaaf89b5c95415a14b8b45bc5f1a7a
        case MC_SAVE :
        case MC_FWDTEXT :
 diff --git a/alpine/mailcmd.c b/alpine/mailcmd.c
-index aa53309d1c5e722297853121d778feb31f3af47d..ae99ed354c7785d1efe5455d283f480fec9f7047 100644
+index aa53309d1c5e722297853121d778feb31f3af47d..da5dda920d6b09bad976330aefcfd3bfb8aa1daa 100644
 --- a/alpine/mailcmd.c
 +++ b/alpine/mailcmd.c
 @@ -781,6 +781,16 @@ nfolder:
@@ -245,6 +245,58 @@ index aa53309d1c5e722297853121d778feb31f3af47d..ae99ed354c7785d1efe5455d283f480f
            /*---------- Alt Compose message ----------*/
        case MC_ROLE :
  	state->prev_screen = (in_index == View) ? mail_view_screen
+@@ -5630,8 +5640,9 @@ broach_folder(int qline, int allow_list, int *notrealinbox, CONTEXT_S **context)
+                *last_folder, *p;
+     unsigned char *f1, *f2, *f3;
+     static HISTORY_S *history = NULL;
+-    CONTEXT_S  *tc, *tc2;
+-    ESCKEY_S    ekey[9];
++    CONTEXT_S  *tc, *tc2, *notebook_context;
++    char       *notebook = notebook_destination(&notebook_context);
++    ESCKEY_S    ekey[10];
+     int		rc, r, ku = -1, n, flags, last_rc = 0, inbox, done = 0;
+ 
+     /*
+@@ -5712,6 +5723,13 @@ broach_folder(int qline, int allow_list, int *notrealinbox, CONTEXT_S **context)
+ 	ekey[rc++].label = "";
+     }
+ 
++    if(notebook && *notebook){
++	ekey[rc].ch      = '=';
++	ekey[rc].rval    = 18;
++	ekey[rc].name    = "=";
++	ekey[rc++].label = N_("Notebook");
++    }
++
+     ekey[rc].ch = -1;
+ 
+     while(!done) {
+@@ -5808,6 +5826,8 @@ broach_folder(int qline, int allow_list, int *notrealinbox, CONTEXT_S **context)
+ 	if(f2) fs_give((void **)&f2);
+ 
+ 	flags = OE_APPEND_CURRENT;
++        if(notebook && *notebook)
++	  flags |= OE_PRINTABLE_ESC_EMPTY;
+         rc = optionally_enter((char *) f1, qline, 0, sizeof(newfolder),
+ 			      (char *) prompt, ekey, help, &flags);
+ 
+@@ -6009,6 +6029,16 @@ broach_folder(int qline, int allow_list, int *notrealinbox, CONTEXT_S **context)
+ 
+ 	    break;
+ 
++	  case 18 :				/* GoTo Notebook */
++	    done++;
++	    strncpy(newfolder, notebook, sizeof(newfolder)-1);
++	    newfolder[sizeof(newfolder)-1] = '\0';
++	    tc = notebook_context;
++	    if(tc)
++	      save_hist(history, newfolder, 0, tc);
++
++	    break;
++
+ 	  case 30 :
+ 	    if((p = get_prev_hist(history, newfolder, 0, tc)) != NULL){
+ 		strncpy(newfolder, p, sizeof(newfolder));
 diff --git a/alpine/mailindx.c b/alpine/mailindx.c
 index 8712cb015e7552005329ae11a6e9e5e05a3d67b7..15ef1b112eb498f73830f06ac25460635ba4b758 100644
 --- a/alpine/mailindx.c
@@ -292,8 +344,61 @@ index cc308a07dfec13037692ac5fd59ef1f7171b3a30..dfebaab6e47e3f3f4832ab9702bde326
  	if(F_OFF(F_ENABLE_PIPE, ps_global))
  	  clrbitn(VIEW_PIPE_KEY, scrollargs.keys.bitmap);
  
+diff --git a/alpine/osdep/termin.gen.c b/alpine/osdep/termin.gen.c
+index 6f8901aa7c0d51d528f57125dae299916aac16d5..41f2e3234a829ccb4c253c0923b434a8d2f80f9c 100644
+--- a/alpine/osdep/termin.gen.c
++++ b/alpine/osdep/termin.gen.c
+@@ -241,6 +241,8 @@ read_command_prep(void)
+ 					   number changes.
+ 		  OE_APPEND_CURRENT      - String should not be truncated
+ 					   before accepting user input.
++		  OE_PRINTABLE_ESC_EMPTY - Printable escape keys only jump
++					   when the input field is empty.
+ 		  OE_PASSWD              - Don't echo on screen.
+ 
+   Result:  editing input string
+@@ -512,6 +514,7 @@ optionally_enter(char *utf8string, int y_base, int x_base, int utf8string_size,
+     return_v = -10;
+ 
+     while(return_v == -10) {
++	int function_escape = 0;
+ 
+ #ifdef	MOUSE
+ 	mouse_in_content(KEY_MOUSE, -1, -1, 0x5, 0);
+@@ -963,13 +966,17 @@ optionally_enter(char *utf8string, int y_base, int x_base, int utf8string_size,
+ 	  case PF11 :
+ 	  case PF12 :
+ 	      if(F_ON(F_USE_FK,ps_global)
+-		 && fkey_table[ucs - PF1] != NO_OP_COMMAND)
++		 && fkey_table[ucs - PF1] != NO_OP_COMMAND){
+ 		ucs = fkey_table[ucs - PF1]; /* remap function key input */
++		function_escape = 1;
++	      }
+   
+           default:
+ 	    if(escape_list){		/* in the escape key list? */
+ 		for(j=0; escape_list[j].ch != -1; j++){
+-		    if(escape_list[j].ch == ucs){
++		    if(escape_list[j].ch == ucs
++		       && (function_escape || !flags || !(*flags & OE_PRINTABLE_ESC_EMPTY)
++			   || !dline.vused || ucs < ' ' || ucs >= 0x7f)){
+ 			return_v = escape_list[j].rval;
+ 			break;
+ 		    }
+diff --git a/alpine/radio.h b/alpine/radio.h
+index 98e0f59e446785521de6f5285ddccf27ef32bb06..dd740b9dedeaa663f8c3eaa92a216d1a55b74034 100644
+--- a/alpine/radio.h
++++ b/alpine/radio.h
+@@ -64,6 +64,7 @@ typedef struct esckey {
+ #define OE_APPEND_CURRENT  	0x40	/* append, don't truncate       */
+ #define OE_PASSWD  		0x80	/* Use asterisks to echo input  */
+ #define OE_PASSWD_NOAST	  	0x100	/* Don't echo user input at all */
++#define OE_PRINTABLE_ESC_EMPTY	0x200	/* Printable escape keys need an empty field */
+ 
+ #define	WT_NORM		 0x00		/* flags modifying want_to       */
+ #define	WT_FLUSH_IN	 0x01		/* discard pending input         */
 diff --git a/alpine/send.c b/alpine/send.c
-index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cba58be00c 100644
+index 1608676295b7e2ab47b16f5c944f34707bc45869..35fc379eacb3a5931635e3a45a5b7dfc5b8fd111 100644
 --- a/alpine/send.c
 +++ b/alpine/send.c
 @@ -60,6 +60,10 @@
@@ -424,7 +529,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  
  			if((flagsarg & SS_PROMPTFORTO)
  			   && ((x = check_addresses(header)) == CA_BAD 
-@@ -1782,6 +1831,625 @@ pine_simple_send_header(ENVELOPE *outgoing, char **fccp, char ***tobufpp)
+@@ -1782,6 +1831,629 @@ pine_simple_send_header(ENVELOPE *outgoing, char **fccp, char ***tobufpp)
  
  
  
@@ -814,14 +919,22 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
 +}
 +
 +
-+static char *
-+notebook_destination(void)
++/* Return the configured name and, for relative names, its save collection. */
++char *
++notebook_destination(CONTEXT_S **context)
 +{
 +    char *name = ps_global->VAR_NOTEBOOK_FOLDER;
++
++    if(context)
++      *context = NULL;
 +
 +    if(name && *name && ps_global->VAR_INBOX_PATH
 +       && !strucmp(name, ps_global->inbox_name))
 +      return(ps_global->VAR_INBOX_PATH);
++
++    if(context && name && *name && !is_absolute_path(name) && context_isambig(name)
++       && !(*context = default_save_context(ps_global->context_list)))
++      *context = ps_global->context_list;
 +
 +    return(name);
 +}
@@ -831,17 +944,13 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
 +int
 +is_notebook_folder(MAILSTREAM *stream)
 +{
-+    char *name = notebook_destination();
 +    char path[MAILTMPLEN], absolute[MAILTMPLEN];
-+    CONTEXT_S *context = NULL;
++    CONTEXT_S *context;
++    char *name = notebook_destination(&context);
 +
 +    if(!name || !*name || !stream || !stream->mailbox || stream->halfopen
 +       || sp_dead_stream(stream))
 +      return(0);
-+
-+    if(!is_absolute_path(name) && context_isambig(name)
-+       && !(context = default_save_context(ps_global->context_list)))
-+      context = ps_global->context_list;
 +
 +    context_apply(path, context, name, sizeof(path));
 +    if(IS_REMOTE(path))
@@ -929,7 +1038,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
 +	    goto done;
 +	}
 +
-+	dest = cpystr(notebook_destination());
++	dest = cpystr(notebook_destination(NULL));
 +    }
 +
 +    if(!note->from)
@@ -1050,7 +1159,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  /*----------------------------------------------------------------------
       Prepare data structures for pico, call pico, then post message
  
-@@ -3085,7 +3753,7 @@ pine_send(ENVELOPE *outgoing, struct mail_bodystruct **body,
+@@ -3085,7 +3757,7 @@ pine_send(ENVELOPE *outgoing, struct mail_bodystruct **body,
  	  free_attachment_list(&pbf->attachments);
  
          /* Turn strings back into structures */
@@ -1059,7 +1168,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  
          /* Make newsgroups NULL if it is "" (so won't show up in headers) */
  	if(outgoing->newsgroups){
-@@ -5896,7 +6564,8 @@ outgoing2strings(METAENV *header, struct mail_bodystruct *bod, void **text,
+@@ -5896,7 +6568,8 @@ outgoing2strings(METAENV *header, struct mail_bodystruct *bod, void **text,
      routines.
   -----*/
  void
@@ -1069,7 +1178,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  {
      PINEFIELD *pf;
      int we_cancel = 0;
-@@ -5949,7 +6618,7 @@ strings2outgoing(METAENV *header, struct mail_bodystruct **bod, PATMT *attach, i
+@@ -5949,7 +6622,7 @@ strings2outgoing(METAENV *header, struct mail_bodystruct **bod, PATMT *attach, i
  	    fs_give((void **)&pf->scratch);	/* free now useless text */
  	}
  
@@ -1078,7 +1187,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  
      if(we_cancel)
        cancel_busy_cue(-1);
-@@ -5964,6 +6633,15 @@ and it is not already multipart.
+@@ -5964,6 +6637,15 @@ and it is not already multipart.
    ----*/
  void
  create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
@@ -1094,7 +1203,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  {
      PART       *p, **pp;
      PATMT      *pa;
-@@ -5984,7 +6662,7 @@ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
+@@ -5984,7 +6666,7 @@ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
  
  	create_message_body_text(*b, flow_it);
  
@@ -1103,7 +1212,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  	   || !((*b)->encoding == ENC8BIT
  		|| (*b)->encoding == ENCBINARY)){
  	    TIME_STAMP("create_body end.", 1);
-@@ -6185,7 +6863,7 @@ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
+@@ -6185,7 +6867,7 @@ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
       */
      if(!(*b)->nested.part->next
         && (*b)->nested.part->body.type == TYPETEXT
@@ -1113,16 +1222,17 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cb
  		|| (*b)->nested.part->body.encoding == ENCBINARY))){
  	/* Clone the interesting body part */
 diff --git a/alpine/send.h b/alpine/send.h
-index 15edbe87bb0a28a958f47d66661162e1253e9dde..f1d1171f2edb16db0479ee74a47ea9d8cc8795cb 100644
+index 15edbe87bb0a28a958f47d66661162e1253e9dde..a534def59699ecc2b87a91929ceef0627618addf 100644
 --- a/alpine/send.h
 +++ b/alpine/send.h
-@@ -37,6 +37,10 @@
+@@ -37,6 +37,11 @@
  /* exported prototypes */
  void	    compose_screen(struct pine *); 
  void	    alt_compose_screen(struct pine *);
 +void	    notebook_screen(struct pine *);
 +void	    new_notebook_note(struct pine *);
 +void	    edit_notebook_note(struct pine *, MAILSTREAM *, MSGNO_S *);
++char	   *notebook_destination(CONTEXT_S **);
 +int	    is_notebook_folder(MAILSTREAM *);
  void	    compose_mail(char *, char *, ACTION_S *, PATMT *, gf_i_t);
  int	    pine_simple_send(ENVELOPE *, BODY **, ACTION_S **, char *, char *, char **, int);
@@ -1365,7 +1475,7 @@ index 1f47efe932fa097f8ecc45d7ec0000cac73158af..f72cda59ed6db8b7cc568592b3339bfe
  
  /* gf_wrap flags */
 diff --git a/pith/pine.hlp b/pith/pine.hlp
-index 05cb961092c317bda993e03c6c8243393991d1b8..6bb33a4474fbf06830bec18c5b1e01c59d7b84f5 100644
+index 05cb961092c317bda993e03c6c8243393991d1b8..00404501ad235a7167521f194e98fba18ff1a37c 100644
 --- a/pith/pine.hlp
 +++ b/pith/pine.hlp
 @@ -5314,6 +5314,8 @@ There are also additional details on
@@ -1405,7 +1515,19 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..6bb33a4474fbf06830bec18c5b1e01c5
  <!--chtml if pinemode="function_key"-->
  Available&nbsp;&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Available&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;2<BR>
  -------------------------------&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;------------------------------<BR>
-@@ -24066,6 +24075,36 @@ details on the syntax of folder definitions.
+@@ -8087,6 +8096,11 @@ going to have to enter the exact folder location using the correct
+ <A HREF="h_valid_folder_names">syntax</A>
+ for a remote folder and/or fully-qualified path name.
+ 
++<P>
++If <A HREF="h_config_notebook_folder">Notebook Folder</A> is set, press
++<B>=</B> at an empty Goto prompt to open it directly, regardless of the collection
++shown in the prompt.
++
+ <P>
+ &lt;End of help on this topic&gt;
+ </BODY>
+@@ -24066,6 +24080,36 @@ details on the syntax of folder definitions.
  &lt;End of help on this topic&gt;
  </BODY>
  </HTML>
@@ -1442,7 +1564,7 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..6bb33a4474fbf06830bec18c5b1e01c5
  ====== h_config_postponed_folder =====
  <HTML>
  <HEAD>
-@@ -31376,6 +31415,36 @@ setRole, for selecting a role to apply to a composition.
+@@ -31376,6 +31420,36 @@ setRole, for selecting a role to apply to a composition.
  &lt;End of help on this topic&gt;
  </BODY>
  </HTML>
@@ -1479,7 +1601,18 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..6bb33a4474fbf06830bec18c5b1e01c5
  ====== h_config_alt_role_menu =====
  <HTML>
  <HEAD>
-@@ -39301,6 +39370,9 @@ be entered again later in order to unlock the keyboard.
+@@ -39161,8 +39235,8 @@ represents the last thread. Press ^C to cancel jumping to another thread.
+ Higher number shows more debugging details.
+ Press ^C if you want to cancel the change.
+ ========== h_oe_broach ==========
+-Type the name of the folder you want to open and press RETURN.  Press ^P/^N
+-to go to the previous/next collections in the list.  Press ^C to cancel goto.
++Type a folder name and press RETURN. ^P/^N changes collection; ^C cancels.
++With the field empty, press = to open the configured Notebook folder.
+ ========== h_oe_foldsearch ==========
+ Type the text you want to search for in foldernames and press RETURN.  If you
+ press RETURN without entering anything, any text in [] will be searched for.
+@@ -39301,6 +39375,9 @@ be entered again later in order to unlock the keyboard.
  ========== h_compose_default ==========
  N, compose a new message. R, set a role.
  ^C to cancel.

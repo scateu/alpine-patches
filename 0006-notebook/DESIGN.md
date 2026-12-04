@@ -19,6 +19,7 @@ name on your server. Leaving the setting empty disables Notebook.
 | --- | --- | --- |
 | Start a blank note | `C` → `B New Note` | **Alternate Compose Menu** |
 | Start a blank note directly | `=` | **Alternate Notebook (=) Menu** (`alternate-notebook-menu`); available where `#` Role is active |
+| Open the Notebook folder | `G` → `= Notebook` | **Notebook Folder** is set; no feature switch needed |
 | Edit the highlighted note | `Ctrl-E` in the message index | Open the configured Notebook folder |
 | Edit the displayed note | `Enter` to view it, then `Ctrl-E` | Open the configured Notebook folder |
 | Save | `Ctrl-X` | Save to Notebook; never sends or postpones |
@@ -29,6 +30,11 @@ compose menu; editing does not require either feature switch. The original
 `+` shortcut is gone. The index and message view show **Edit Note** only in
 the configured mailbox. Outside Notebook, `Ctrl-E` retains its usual behavior,
 including S/MIME Security when that binding is available.
+
+The `=` shortcut at an empty Goto prompt opens the Notebook instead of
+starting a note. It uses the configured folder and its default save
+collection even if the prompt is currently showing a different collection.
+Once a folder name has been started, typing `=` inserts it literally.
 
 ### Apple Notes compatibility (opt-in)
 

@@ -408,7 +408,69 @@ def apple_notes_smoke(binary):
         print("Apple Notes compatibility smoke test passed")
 
 
+def goto_notebook_smoke(binary):
+    with tempfile.TemporaryDirectory(prefix="alpine-goto-notebook-") as temp:
+        home = Path(temp).resolve()
+        mail, rss = home / "mail", home / "rss"
+        mail.mkdir()
+        rss.mkdir()
+        (home / "INBOX").touch()
+        for path, subject in (
+            (mail / "Research", "Default save destination"),
+            (rss / "Research", "Explicit Notebook pathname"),
+            (rss / "=literal", "Literal equals folder"),
+            (mail / "literal=folder", "Equals within a folder name"),
+        ):
+            box = mailbox.mbox(path)
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = "test@example.invalid"
+            msg.set_content(subject)
+            box.add(msg)
+            box.close()
+
+        for setting, expected in (
+            ("Research", b"Default save destination"),
+            (str(rss / "Research"), b"Explicit Notebook pathname"),
+            ("", b"Literal equals folder"),
+        ):
+            (home / ".pinerc").write_text(
+                f"inbox-path={home / 'INBOX'}\nnotebook-folder={setting}\n"
+                f"folder-collections=Mail {mail}/[],RSS {rss}/[]\n"
+                "last-version-used=9.99\nuser-domain=example.invalid\n"
+                "feature-list=quit-without-confirm,expunge-only-manually\n"
+            )
+            client = Alpine(binary, home)
+            try:
+                client.expect(b"MAIN MENU")
+                client.keys(b"g")
+                if setting:
+                    # Alpine draws the keymenu before it prints the prompt.
+                    client.expect(b"Notebook")
+                client.expect(b"<Mail>")
+                client.keys(b"\x0e")  # Next collection, not the save collection.
+                client.expect(b"<RSS>")
+                if setting:
+                    client.keys(b"=")
+                else:
+                    # With no configured notebook, '=' is ordinary folder-name input.
+                    client.keys(b"=literal\r")
+                client.expect(b"MESSAGE INDEX")
+                client.expect(expected)
+                if setting:
+                    client.keys(b"g")
+                    client.expect(b"GOTO")
+                    client.keys(os.fsencode(mail / "literal=folder") + b"\r")
+                    client.expect(b"MESSAGE INDEX")
+                    client.expect(b"Equals within a folder name")
+                client.quit()
+            finally:
+                client.stop()
+        print("Goto Notebook smoke test passed")
+
+
 if __name__ == "__main__":
     binary = str(Path(sys.argv[1]).resolve())
     main(binary)
     apple_notes_smoke(binary)
+    goto_notebook_smoke(binary)

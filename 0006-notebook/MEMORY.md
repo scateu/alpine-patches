@@ -19,7 +19,7 @@ and safety model see [DESIGN.md](DESIGN.md).
   archive does not include a compiled binary, caches, credentials, or
   machine-local logs.
 - Patch SHA-256:
-  `05a0cc7d0664cac355616137dc3dac067dd186b450fafdab7d58a2e29b8d7559`.
+  `4a1f6518b49a98d11937b24b9098554be7c596eeb3f9500bc56c5c443c34f991`.
 - This is a patch for the source revision above, not a backport to the
   Homebrew formula's stable Alpine `2.26` tarball. Neither the formula nor
   the existing patches `0001`–`0005` were modified by the Notebook work.
@@ -60,6 +60,13 @@ the Notebook edits.
    `Message-ID` per revision, and flatten HTML only when editing in that mode.
    Replace `<img>` with `[Image removed]` and drop inline image parts; keep
    explicit file attachments. No standalone Apple Notes service is needed.
+7. `=` at an empty **Goto** prompt opens the configured Notebook folder. This
+   shortcut depends only on a nonempty **Notebook Folder** setting, not on
+   **Alternate Notebook (=) Menu**. A relative folder name uses the default
+   save collection, not the collection currently shown in Goto. An explicit
+   path bypasses collection lookup. Once a folder name is being entered, `=`
+   remains a literal character, so manual IMAP specs such as `/user=...`
+   still work.
 
 ## Build and validation
 
@@ -97,6 +104,12 @@ new and preserved UUIDs, original creation dates, Unicode HTML conversion,
 image placeholders and dropped inline data, preserved ordinary attachments,
 and cancellation of an HTML edit. No live IMAP account or Notes.app instance
 was used in these tests.
+
+The Goto tests verify that `= Notebook` is shown when configured, that it
+opens the default save collection's folder even from a different collection
+with a same-named mailbox, that it honors an explicit pathname, and that
+`=` remains ordinary folder-name input when Notebook is unset or when a
+folder name has already been started.
 
 ### Open interoperability check
 
