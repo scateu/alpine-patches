@@ -138,3 +138,9 @@ See https://github.com/niendo1/ImapNotes3
 and https://gist.github.com/scateu/6daefaabcfb9ed4066b6e1455ed83800
 (those two have been cloned for you, in  reference-repo/*)
 
+---
+
+Great. Now please add a ‘=‘ command in `Goto`:
+GOTO folder in <RSS> :                                                                                                                                                  ^G Help                      ^T ToFldrs                  ^P Prev Collection           ^W INBOX                    ^X ListMatches              Down History
+^C Cancel                   Ret Accept                   ^N Next Collection          TAB Complete                 Up History                 =     Notebook               
+This ‘=  Notebook’ will be shown when the configuration “Notebook Folder“ is set
