@@ -16,3 +16,16 @@ with homebrew:
   ./alpine/alpine -conf | grep '^notebook-folder='
   python3 ../alpine-patches/0006-notebook/notebook-smoke.py ./alpine/alpine
 ```
+
+
+debian:
+
+```
+apt source alpine
+cd alpine-2.26+dfsg
+patch -p1 --dry-run -F3 < /path/to/0006-notebook.patch
+#patch -p1 -F3 < /path/to/0006-notebook.patch
+dpkg-buildpackage -b -us -uc
+cd ..
+sudo dpkg -i alpine-xxxxxx.deb
+```
