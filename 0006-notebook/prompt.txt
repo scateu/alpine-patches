@@ -93,3 +93,48 @@ Dec 3, 2026  14:47
 result: https://asciinema.org/a/tbws7uFbgSqGFCcF
 
 大致就是给alpine增加了一个选项，可以指定一个文件夹作为Notebook  (就像Drafts那样)，全局按等号(=)可以快速写一个note，按Ctrl-E可以编辑(像Thunderbird的Edit as New)
+
+
+---
+update: Dec 4, 2026
+
+Apple Notes:
+
+Apple macOS's Notes.app uses a clever design based on IMAP.
+
+It just added an additional note:
+```
+X-Uniform-Type-Identifier: com.apple.mail-note
+```
+
+plus Universally-Unique-Identifier
+
+an example would be:
+
+```
+Content-Type: text/html;
+    charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+From: sdf <scateu@sdf.org>
+X-Uniform-Type-Identifier: com.apple.mail-note
+Mime-Version: 1.0 (iOS/15.7.8 \(19H364\) dataaccessd/1.0)
+Date: Tue, 29 Aug 2023 19:50:49 +0800
+X-Mail-Created-Date: Tue, 29 Aug 2023 19:50:37 +0800
+Subject: =?utf-8?B?5ZWKaG8g55yf5LiN6ZSZ?=
+X-Universally-Unique-Identifier: 0AB01715-09B5-4925-A75D-DE9CCC03D8EA
+Message-Id: <0EC3A552-1784-4784-9CA6-70AB043A1600@sdf.org>
+Content-Length: 253
+
+<html><head></head><body style="word-wrap: break-word; -webkit-nbsp-mode: space; line-break: after-white-space;">啊ho
+真不错<div><br></div><div>啊哈哈吼</div><div><br></div></body></html>``
+```
+
+
+Fallback all HTML to plaintext. As soon as edit-on-alpine happens.
+
+Goal: make alpine behaves in apple's manner, under an configuration, named something like "Notebook has header compatible with Apple Notes.app"
+
+See https://github.com/niendo1/ImapNotes3
+and https://gist.github.com/scateu/6daefaabcfb9ed4066b6e1455ed83800
+(those two have been cloned for you, in  reference-repo/*)
+

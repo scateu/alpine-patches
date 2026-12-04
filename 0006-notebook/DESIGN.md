@@ -30,6 +30,26 @@ compose menu; editing does not require either feature switch. The original
 the configured mailbox. Outside Notebook, `Ctrl-E` retains its usual behavior,
 including S/MIME Security when that binding is available.
 
+### Apple Notes compatibility (opt-in)
+
+Set **Notebook Folder** to the IMAP mailbox used by the account's Notes app,
+then enable **Notebook Headers Compatible with Apple Notes**
+(`notebook-apple-notes-compatible`). This is for IMAP-backed notes, not native
+iCloud sync.
+
+Compatible saves write `X-Uniform-Type-Identifier: com.apple.mail-note`,
+`X-Universally-Unique-Identifier`, and `X-Mail-Created-Date`. A valid existing
+UUID and creation date survive edits. If the creation date is missing, Alpine
+uses the original message date, when valid. Each replacement has a fresh
+`Date` and `Message-ID`, regardless of whether the note's UUID changes.
+
+Alpine converts the editable HTML body to plain text before it opens Pico.
+It uses an existing plain-text alternative when available. Each HTML image
+becomes `[Image removed]`, and inline image MIME parts are dropped without
+fetching them separately. Explicit file attachments are preserved. Canceling
+an edit leaves the original HTML and image data in place. The replacement is
+plain text, alongside any retained attachments, and no mail is sent.
+
 ## Implementation
 
 - **Configuration and help:** `pith/conf.*` registers the folder and feature;
@@ -58,8 +78,10 @@ including S/MIME Security when that binding is available.
 
 ## Boundaries
 
-- Editable layouts are plain text and `multipart/mixed` with a plain-text
-  first part. This is not a rich-text Evernote client.
+- The default mode edits plain text and `multipart/mixed` with a plain-text
+  first part. Apple Notes mode also handles HTML, plain/HTML alternatives,
+  and related MIME where it can identify a supported editable root. It
+  refuses unsupported MIME layouts rather than guessing which part to save.
 - An IMAP replacement is two operations, not an atomic update. If append
   succeeds but the old version cannot be marked deleted, the saved copy is
   retained and Alpine reports the cleanup failure. An old version can be

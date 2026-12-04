@@ -293,10 +293,21 @@ index cc308a07dfec13037692ac5fd59ef1f7171b3a30..dfebaab6e47e3f3f4832ab9702bde326
  	  clrbitn(VIEW_PIPE_KEY, scrollargs.keys.bitmap);
  
 diff --git a/alpine/send.c b/alpine/send.c
-index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90ccba9396 100644
+index 1608676295b7e2ab47b16f5c944f34707bc45869..a8ef79d403d6d437d576b732c56326cba58be00c 100644
 --- a/alpine/send.c
 +++ b/alpine/send.c
-@@ -83,6 +83,7 @@ int	   check_for_subject(METAENV *);
+@@ -60,6 +60,10 @@
+ #include "../pith/send.h"
+ #include "../pith/smime.h"
+ 
++#if defined(_WINDOWS) && !defined(SMIME)
++#include <wincrypt.h>
++#endif
++
+ 
+ typedef struct body_particulars {
+     unsigned short     type, encoding, had_csp;
+@@ -83,6 +87,7 @@ int	   check_for_subject(METAENV *);
  int	   check_for_fcc(char *);
  void	   free_prompts(PINEFIELD *);
  int	   postpone_prompt(void);
@@ -304,7 +315,17 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  METAENV	  *pine_simple_send_header(ENVELOPE *, char **, char ***);
  void	   call_mailer_file_result(char *, int);
  void	   mark_address_failure_for_pico(METAENV *);
-@@ -240,6 +241,36 @@ alt_compose_screen(struct pine *pine_state)
+@@ -100,7 +105,8 @@ char      *cancel_for_pico(void (*)(void));
+ int	   filter_message_text(char *, ENVELOPE *, BODY *, STORE_S **, METAENV *);
+ void	   pine_send_newsgroup_name(char *, char*, size_t);
+ void       outgoing2strings(METAENV *, BODY *, void **, PATMT **, int);
+-void       strings2outgoing(METAENV *, BODY **, PATMT *, int);
++void       strings2outgoing(METAENV *, BODY **, PATMT *, int, int);
++static void create_message_body_mode(BODY **, PATMT *, int, int);
+ void	   create_message_body_text(BODY *, int);
+ void	   set_body_size(BODY *);
+ int        view_as_rich(char *, int);
+@@ -240,6 +246,36 @@ alt_compose_screen(struct pine *pine_state)
  }
  
  
@@ -341,7 +362,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  /*----------------------------------------------------------------------
       Format envelope for outgoing message and call editor
  
-@@ -326,8 +357,9 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+@@ -326,8 +362,9 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
   	char    *formltr  = "FormLetter";
   	char    *roles    = "setRole";
  	HelpType help     = h_composer_browse;
@@ -352,7 +373,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  	int      ekey_num;
  	
  	ekey_num = 0;
-@@ -362,6 +394,13 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+@@ -362,6 +399,13 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
  	compose_style[ekey_num].name    = "R";
  	compose_style[ekey_num++].label = roles;
  
@@ -366,7 +387,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
   	compose_style[ekey_num].ch    = -1;
  
   	if(F_ON(F_BLANK_KEYMENU,ps_global)){
-@@ -408,6 +447,8 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+@@ -408,6 +452,8 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
  	    help = h_compose_default;
  	    break;
  	}
@@ -375,7 +396,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  
   	snprintf(prompt, sizeof(prompt),
   		"Choose a compose method from %s : ",
-@@ -425,6 +466,9 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
+@@ -425,6 +471,9 @@ compose_mail(char *given_to, char *fcc_arg, ACTION_S *role_arg,
  	  case 'p':
  	    postponed = 1;
  	    break;
@@ -385,7 +406,7 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  	  case 'r':
  	    { 
  	      void (*prev_screen)(struct pine *) = ps_global->prev_screen,
-@@ -827,7 +871,7 @@ redraft(MAILSTREAM **streamp, ENVELOPE **outgoing, struct mail_bodystruct **body
+@@ -827,7 +876,7 @@ redraft(MAILSTREAM **streamp, ENVELOPE **outgoing, struct mail_bodystruct **body
  
  	    ti = stop_threading_temporarily();
  	    rv = index_lister(ps_global, NULL, stream->mailbox,
@@ -394,10 +415,149 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  	    restore_threading(&ti);
  
  	    cont_msg = mn_m2raw(sp_msgmap(stream), mn_get_cur(sp_msgmap(stream)));
-@@ -1782,6 +1826,336 @@ pine_simple_send_header(ENVELOPE *outgoing, char **fccp, char ***tobufpp)
+@@ -1336,7 +1385,7 @@ pine_simple_send(ENVELOPE *outgoing,	/* envelope for outgoing message */
+ 			int  verbose_label = 0;
+ 			ESCKEY_S opts[13];
+ 
+-			strings2outgoing(header, body, NULL, 0);
++			strings2outgoing(header, body, NULL, 0, 0);
+ 
+ 			if((flagsarg & SS_PROMPTFORTO)
+ 			   && ((x = check_addresses(header)) == CA_BAD 
+@@ -1782,6 +1831,625 @@ pine_simple_send_header(ENVELOPE *outgoing, char **fccp, char ***tobufpp)
  
  
  
++#define APPLE_NOTE_TYPE_FIELD    "X-Uniform-Type-Identifier"
++#define APPLE_NOTE_UUID_FIELD    "X-Universally-Unique-Identifier"
++#define APPLE_NOTE_CREATED_FIELD "X-Mail-Created-Date"
++
++/* The note UUID identifies the note, not an individual RFC 822 revision. */
++static char *
++generate_notebook_uuid(void)
++{
++    static const char hex[] = "0123456789ABCDEF";
++    unsigned char bytes[16];
++    char uuid[37], *p = uuid;
++    int i;
++
++#if defined(SMIME)
++    if(RAND_bytes(bytes, sizeof(bytes)) != 1)
++      return(NULL);
++#elif defined(_WINDOWS)
++    HCRYPTPROV provider;
++    int ok;
++
++    if(!CryptAcquireContext(&provider, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
++      return(NULL);
++
++    ok = CryptGenRandom(provider, sizeof(bytes), bytes) != 0;
++    CryptReleaseContext(provider, 0);
++    if(!ok)
++      return(NULL);
++#else
++    FILE *random_source = fopen("/dev/urandom", "rb");
++    size_t count;
++
++    if(!random_source)
++      return(NULL);
++
++    count = fread(bytes, 1, sizeof(bytes), random_source);
++    fclose(random_source);
++    if(count != sizeof(bytes))
++      return(NULL);
++#endif
++
++    bytes[6] = (bytes[6] & 0x0f) | 0x40;  /* UUID version 4 */
++    bytes[8] = (bytes[8] & 0x3f) | 0x80;  /* RFC variant */
++    for(i = 0; i < sizeof(bytes); i++){
++	if(i == 4 || i == 6 || i == 8 || i == 10)
++	  *p++ = '-';
++
++	*p++ = hex[bytes[i] >> 4];
++	*p++ = hex[bytes[i] & 0x0f];
++    }
++
++    *p = '\0';
++    return(cpystr(uuid));
++}
++
++
++static int
++valid_notebook_uuid(char *uuid)
++{
++    int i;
++
++    if(!uuid || strlen(uuid) != 36)
++      return(0);
++
++    for(i = 0; i < 36; i++)
++      if(!(i == 8 || i == 13 || i == 18 || i == 23
++	   ? uuid[i] == '-' : isxdigit((unsigned char)uuid[i])))
++	return(0);
++
++    return(1);
++}
++
++
++static int
++valid_notebook_date(char *date)
++{
++    struct date parsed;
++    unsigned char *p;
++
++    if(!date || strlen(date) >= 128)
++      return(0);
++
++    for(p = (unsigned char *)date; *p; p++)
++      if((*p < ' ' && *p != '\t') || *p >= 0x7f)
++	return(0);
++
++    parse_date(date, &parsed);
++    return(parsed.year > 0 && parsed.month > 0 && parsed.month <= 12
++	   && parsed.day > 0 && parsed.day <= 31 && parsed.hour >= 0
++	   && parsed.minute >= 0);
++}
++
++
++static int
++load_notebook_apple_headers(MAILSTREAM *stream, unsigned long raw,
++			    char **uuid, char **created)
++{
++    char *fields[] = {APPLE_NOTE_UUID_FIELD, APPLE_NOTE_CREATED_FIELD, "Date", NULL};
++    char *values[3], *headers;
++    int i;
++
++    if(!(headers = pine_fetchheader_lines(stream, raw, NULL, fields)))
++      return(0);
++
++    simple_header_parse(headers, fields, values);
++    fs_give((void **)&headers);
++    for(i = 0; i < 3; i++)
++      if(values[i])
++	removing_trailing_white_space(values[i]);
++
++    if(valid_notebook_uuid(values[0])){
++	*uuid = values[0];
++	values[0] = NULL;
++    }
++
++    /* A legacy note has no separate creation date; use its original Date. */
++    for(i = 1; i < 3; i++)
++      if(valid_notebook_date(values[i])){
++	  *created = values[i];
++	  values[i] = NULL;
++	  break;
++      }
++
++    for(i = 0; i < 3; i++)
++      if(values[i])
++	fs_give((void **)&values[i]);
++
++    return(1);
++}
++
++
 +static int
 +notebook_text_writec(int c, STORE_S *so)
 +{
@@ -405,18 +565,35 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +}
 +
 +
-+/* Load the subject, editable text, and attachments, not delivery headers. */
++static int
++notebook_text_kind(BODY *body, int apple)
++{
++    if(body->type == TYPETEXT){
++	if(!body->subtype || !strucmp(body->subtype, "plain"))
++	  return(1);
++	if(apple && !strucmp(body->subtype, "html"))
++	  return(2);
++    }
++
++    return(0);
++}
++
++
++/* Load the subject, editable text, and attachments, not recipients. */
 +static int
 +load_notebook_note(MAILSTREAM *stream, unsigned long raw, ENVELOPE *note,
-+		   BODY **body)
++		   BODY **body, int apple)
 +{
 +    ENVELOPE *env;
-+    BODY *source = NULL, *text;
++    BODY *source = NULL, *primary, *text;
++    PART *part, *editable_part = NULL, **link;
 +    STORE_S *so;
 +    int (*writec)(int, STORE_S *);
 +    gf_o_t pc;
++    FILTLIST_S filters[2];
++    int container = 0, related = 0, primary_index = 1, kind, index;
 +    long len;
-+    char *err;
++    char section[32] = "1", *err;
 +
 +    env = pine_mail_fetchstructure(stream, raw, &source);
 +    if(!env || !source){
@@ -424,14 +601,56 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +	return(0);
 +    }
 +
-+    text = source;
-+    if(source->type == TYPEMULTIPART && source->subtype
-+       && !strucmp(source->subtype, "mixed") && source->nested.part)
-+      text = &source->nested.part->body;
++    primary = source;
++    if(source->type == TYPEMULTIPART && source->subtype && source->nested.part){
++	related = apple && !strucmp(source->subtype, "related");
++	container = related || !strucmp(source->subtype, "mixed");
++	if(container){
++	    char *start = related ? parameter_val(source->parameter, "start") : NULL;
 +
-+    if(text->type != TYPETEXT || (text->subtype && strucmp(text->subtype, "plain"))){
++	    part = source->nested.part;
++	    if(start){
++		/* A multipart/related root need not be the first part. */
++		for(; part; part = part->next, primary_index++)
++		  if(part->body.id && !strcmp(part->body.id, start))
++		    break;
++		fs_give((void **)&start);
++	    }
++
++	    if(!part){
++		q_status_message(SM_ORDER | SM_DING, 3, 4,
++				 _("Notebook could not find the root of the related HTML note"));
++		return(0);
++	    }
++
++	    primary = &part->body;
++	    snprintf(section, sizeof(section), "%d", primary_index);
++	}
++    }
++    text = primary;
++    kind = notebook_text_kind(text, apple);
++    if(apple && primary->type == TYPEMULTIPART && primary->subtype
++       && !strucmp(primary->subtype, "alternative")){
++	for(index = 1, part = primary->nested.part; part; index++, part = part->next){
++	    int candidate = notebook_text_kind(&part->body, apple);
++
++	    if(candidate == 1 || (candidate == 2 && !kind)){
++		kind = candidate;
++		text = &part->body;
++		if(container)
++		  snprintf(section, sizeof(section), "%d.%d", primary_index, index);
++		else
++		  snprintf(section, sizeof(section), "%d", index);
++		if(kind == 1)
++		  break;                    /* prefer the supplied plain alternative */
++	    }
++	}
++    }
++
++    if(!kind){
 +	q_status_message(SM_ORDER | SM_DING, 3, 4,
-+			 _("Notebook can only edit notes with a plain-text body"));
++			 apple ? _("Notebook could not find a supported text or HTML body")
++			       : _("Notebook can only edit notes with a plain-text body"));
 +	return(0);
 +    }
 +
@@ -441,15 +660,43 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +    }
 +
 +    note->subject = env->subject ? cpystr(env->subject) : NULL;
-+    *body = copy_body(NULL, source);
-+    text = ((*body)->type == TYPEMULTIPART) ? &(*body)->nested.part->body : *body;
++    if(apple && env->from)
++      note->from = rfc822_cpy_adr(env->from);
++
++    if(container){
++	*body = copy_body(NULL, source);
++	editable_part = (*body)->nested.part;
++	for(index = 1; index < primary_index; index++)
++	  editable_part = editable_part->next;
++
++	if(text != primary){
++	    /* Replace only the editable branch, leaving attachment numbers intact. */
++	    BODY *editable = &editable_part->body;
++	    mail_free_body_data(editable);
++	    mail_initbody(editable);
++	    copy_body(editable, text);
++	}
++
++	text = &editable_part->body;
++    }
++    else
++      text = *body = copy_body(NULL, text);
++
 +    text->contents.text.data = (void *)so;
 +
 +    /* Pico normally replaces undisplayable characters with '?'. Don't save that. */
 +    writec = so->writec;
 +    so->writec = notebook_text_writec;
 +    gf_set_so_writec(&pc, so);
-+    err = detach(stream, raw, "1", 0L, &len, pc, NULL, FT_PEEK | DT_NODFILTER);
++    memset(filters, 0, sizeof(filters));
++    if(kind == 2){
++	filters[0].filter = gf_html2plain;
++	filters[0].data = gf_html2plain_opt(NULL, 998, NULL, NULL, NULL,
++					   GFHP_STRIPPED | GFHP_UTF8_ENTITIES | GFHP_IMAGE_REMOVED);
++    }
++
++    err = detach(stream, raw, section, 0L, &len, pc,
++		 kind == 2 ? filters : NULL, FT_PEEK | DT_NODFILTER);
 +    gf_clear_so_writec(so);
 +    so->writec = writec;
 +    if(err){
@@ -457,14 +704,55 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +	return(0);
 +    }
 +
-+    if((*body)->type == TYPEMULTIPART
-+       && !fetch_contents_with_flags(stream, raw, NULL, *body, FT_PEEK)){
-+	q_status_message(SM_ORDER | SM_DING, 3, 4,
-+			 _("Could not load the complete note; no changes made"));
-+	return(0);
++    if(container){
++	/* Keep numbering by the source MIME positions, even when skipping an image. */
++	for(index = 1, link = &(*body)->nested.part; (part = *link) != NULL; index++){
++	    if(part != editable_part){
++		BODY *attachment = &part->body;
++		char *disposition = attachment->disposition.type;
++
++		if(kind == 2 && attachment->type == TYPEIMAGE
++		   && (!disposition || strucmp(disposition, "attachment"))
++		   && (related || attachment->id || (disposition && !strucmp(disposition, "inline")))){
++		    *link = part->next;
++		    part->next = NULL;
++		    mail_free_body_part(&part);
++		    continue;
++		}
++
++		snprintf(section, sizeof(section), "%d", index);
++		if(!fetch_contents_with_flags(stream, raw, section, attachment, FT_PEEK)){
++		    q_status_message(SM_ORDER | SM_DING, 3, 4,
++				     _("Could not load the complete note; no changes made"));
++		    return(0);
++		}
++	    }
++	    link = &part->next;
++	}
++    }
++
++    if(related){
++	/* Once loaded, put the editable body before the remaining attachments. */
++	if(editable_part != (*body)->nested.part){
++	    for(link = &(*body)->nested.part; *link != editable_part; link = &(*link)->next)
++	      ;
++	    *link = editable_part->next;
++	    editable_part->next = (*body)->nested.part;
++	    (*body)->nested.part = editable_part;
++	}
++
++	fs_give((void **)&(*body)->subtype);
++	(*body)->subtype = cpystr("mixed");
++	mail_free_body_parameter(&(*body)->parameter);
 +    }
 +
 +    /* detach converts the editable text to UTF-8, not the attachments. */
++    if(kind == 2){
++	fs_give((void **)&text->subtype);
++	text->subtype = cpystr("plain");
++	q_status_message(SM_ORDER, 0, 3, _("Editing HTML as plain text; formatting will not be saved"));
++    }
++
 +    text->encoding = ENCOTHER;
 +    mail_free_body_parameter(&text->parameter);
 +    return(1);
@@ -585,15 +873,22 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +compose_notebook(MAILSTREAM *stream, unsigned long raw)
 +{
 +    static const int fields[] = {N_FROM, N_DATE, N_MSGID, N_SUBJ};
-+    PINEFIELD pf[sizeof(fields)/sizeof(*fields)], *order[sizeof(fields)/sizeof(*fields) + 1];
++    PINEFIELD apple_fields[] = {
++	{APPLE_NOTE_TYPE_FIELD,    FreeText, 0, 1, 1, 0},
++	{APPLE_NOTE_UUID_FIELD,    FreeText, 0, 1, 1, 0},
++	{APPLE_NOTE_CREATED_FIELD, FreeText, 0, 1, 1, 0}
++    };
++    PINEFIELD pf[sizeof(fields)/sizeof(*fields)],
++	     *order[sizeof(fields)/sizeof(*fields) + sizeof(apple_fields)/sizeof(*apple_fields) + 1];
 +    struct headerentry entries[3];
 +    char *dest = NULL, *title;
++    char *apple_type = "com.apple.mail-note", *uuid = NULL, *created = NULL;
 +    ENVELOPE *note = NULL;
 +    BODY *body = NULL;
 +    METAENV header;
 +    PICO editor;
 +    unsigned long uid = 0, validity = 0;
-+    int result, i, timeout;
++    int result, i, timeout, apple = F_ON(F_NOTEBOOK_APPLE_NOTES, ps_global);
 +
 +    if(!ps_global->VAR_NOTEBOOK_FOLDER || !*ps_global->VAR_NOTEBOOK_FOLDER){
 +	q_status_message(SM_ORDER | SM_DING, 3, 4, _("Set Notebook Folder in Setup first"));
@@ -615,7 +910,8 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +
 +	uid = mail_uid(stream, raw);
 +	validity = stream->uid_validity;
-+	if(!uid || !load_notebook_note(stream, raw, note, &body)
++	if(!uid || !load_notebook_note(stream, raw, note, &body, apple)
++	   || (apple && !load_notebook_apple_headers(stream, raw, &uuid, &created))
 +	   || stream->uid_validity != validity || mail_msgno(stream, uid) != raw){
 +	    q_status_message(SM_ORDER | SM_DING, 3, 4, _("Could not open the selected note for editing"));
 +	    goto done;
@@ -636,13 +932,29 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +	dest = cpystr(notebook_destination());
 +    }
 +
-+    note->from = generate_from();
++    if(!note->from)
++      note->from = generate_from();
 +    note->message_id = generate_message_id(NULL);
 +    memset(&header, 0, sizeof(header));
 +    for(i = 0; i < sizeof(fields)/sizeof(*fields); i++){
 +	pf[i] = pf_template[fields[i]];
 +	pf[i].next = (i + 1 < sizeof(fields)/sizeof(*fields)) ? &pf[i+1] : NULL;
 +	order[i] = &pf[i];
++    }
++
++    if(apple){
++	int j;
++
++	if(!uuid && !(uuid = generate_notebook_uuid())){
++	    q_status_message(SM_ORDER | SM_DING, 3, 4, _("Could not generate an Apple Notes UUID"));
++	    goto done;
++	}
++
++	apple_fields[0].text = &apple_type;
++	apple_fields[1].text = &uuid;
++	apple_fields[2].text = &created;
++	for(j = 0; j < sizeof(apple_fields)/sizeof(*apple_fields); j++)
++	  order[i++] = &apple_fields[j];
 +    }
 +
 +    order[i] = NULL;
@@ -691,12 +1003,15 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +	    break;
 +	}
 +
-+	strings2outgoing(&header, &body, editor.attachments, 0);
++	strings2outgoing(&header, &body, editor.attachments, 0, apple);
 +	if(note->date)
 +	  fs_give((void **)&note->date);
 +
 +	rfc822_date(tmp_20k_buf);
 +	note->date = (unsigned char *)cpystr(tmp_20k_buf);
++	if(apple && !created)
++	  created = cpystr((char *)note->date);
++
 +	if(append_notebook_note(&header, body, dest,
 +				stream && !sp_dead_stream(stream) ? stream : NULL)){
 +	    if(uid && !retire_notebook_note(stream, uid, validity))
@@ -723,6 +1038,10 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
 +  done:
 +    if(dest)
 +      fs_give((void **)&dest);
++    if(uuid)
++      fs_give((void **)&uuid);
++    if(created)
++      fs_give((void **)&created);
 +    mail_free_envelope(&note);
 +    pine_free_body(&body);
 +}
@@ -731,6 +1050,68 @@ index 1608676295b7e2ab47b16f5c944f34707bc45869..569d00fc9982a39783b8bfe4659b7b90
  /*----------------------------------------------------------------------
       Prepare data structures for pico, call pico, then post message
  
+@@ -3085,7 +3753,7 @@ pine_send(ENVELOPE *outgoing, struct mail_bodystruct **body,
+ 	  free_attachment_list(&pbf->attachments);
+ 
+         /* Turn strings back into structures */
+-        strings2outgoing(&header, body, pbf->attachments, flowing_requested);
++        strings2outgoing(&header, body, pbf->attachments, flowing_requested, 0);
+ 
+         /* Make newsgroups NULL if it is "" (so won't show up in headers) */
+ 	if(outgoing->newsgroups){
+@@ -5896,7 +6564,8 @@ outgoing2strings(METAENV *header, struct mail_bodystruct *bod, void **text,
+     routines.
+  -----*/
+ void
+-strings2outgoing(METAENV *header, struct mail_bodystruct **bod, PATMT *attach, int flow_it)
++strings2outgoing(METAENV *header, struct mail_bodystruct **bod, PATMT *attach,
++		 int flow_it, int keep_single_text)
+ {
+     PINEFIELD *pf;
+     int we_cancel = 0;
+@@ -5949,7 +6618,7 @@ strings2outgoing(METAENV *header, struct mail_bodystruct **bod, PATMT *attach, i
+ 	    fs_give((void **)&pf->scratch);	/* free now useless text */
+ 	}
+ 
+-    create_message_body(bod, attach, flow_it);
++    create_message_body_mode(bod, attach, flow_it, keep_single_text);
+ 
+     if(we_cancel)
+       cancel_busy_cue(-1);
+@@ -5964,6 +6633,15 @@ and it is not already multipart.
+   ----*/
+ void
+ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
++{
++    create_message_body_mode(b, attach, flow_it, 0);
++}
++
++
++/* APPEND-only Apple notes need no multipart wrapper to protect 8-bit text in transit. */
++static void
++create_message_body_mode(struct mail_bodystruct **b, PATMT *attach, int flow_it,
++			 int keep_single_text)
+ {
+     PART       *p, **pp;
+     PATMT      *pa;
+@@ -5984,7 +6662,7 @@ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
+ 
+ 	create_message_body_text(*b, flow_it);
+ 
+-	if(F_ON(F_COMPOSE_ALWAYS_DOWNGRADE, ps_global)
++	if(keep_single_text || F_ON(F_COMPOSE_ALWAYS_DOWNGRADE, ps_global)
+ 	   || !((*b)->encoding == ENC8BIT
+ 		|| (*b)->encoding == ENCBINARY)){
+ 	    TIME_STAMP("create_body end.", 1);
+@@ -6185,7 +6863,7 @@ create_message_body(struct mail_bodystruct **b, PATMT *attach, int flow_it)
+      */
+     if(!(*b)->nested.part->next
+        && (*b)->nested.part->body.type == TYPETEXT
+-       && (F_ON(F_COMPOSE_ALWAYS_DOWNGRADE, ps_global)
++       && (keep_single_text || F_ON(F_COMPOSE_ALWAYS_DOWNGRADE, ps_global)
+ 	   || !((*b)->nested.part->body.encoding == ENC8BIT
+ 		|| (*b)->nested.part->body.encoding == ENCBINARY))){
+ 	/* Clone the interesting body part */
 diff --git a/alpine/send.h b/alpine/send.h
 index 15edbe87bb0a28a958f47d66661162e1253e9dde..f1d1171f2edb16db0479ee74a47ea9d8cc8795cb 100644
 --- a/alpine/send.h
@@ -836,7 +1217,7 @@ index 9b89852fbf6f28c99729076b22a28fb4e6f199bd..4a29c3c1e7bce76e6dcb94292b808a3b
  
  /*
 diff --git a/pith/conf.c b/pith/conf.c
-index f58531fc275d8f3efd563da9775373930767902a..7eeaf0814b34db33d06b5a9dc3df0bfe2fd3d58d 100644
+index f58531fc275d8f3efd563da9775373930767902a..7a7d5d68a5c55dc288935fb1aab2fad1fe2faa22 100644
 --- a/pith/conf.c
 +++ b/pith/conf.c
 @@ -154,6 +154,7 @@ CONF_TXT_T cf_text_default_fcc[] =		"Over-rides default path for sent-mail folde
@@ -873,7 +1254,16 @@ index f58531fc275d8f3efd563da9775373930767902a..7eeaf0814b34db33d06b5a9dc3df0bfe
  	{"alternate-role-menu", "Alternate Role (#) Menu",
  	 F_ALT_ROLE_MENU, h_config_alt_role_menu, PREF_COMP, 0},
  	{"compose-cancel-confirm-uses-yes", NULL,
-@@ -7873,6 +7879,8 @@ config_help(int var, int feature)
+@@ -2947,6 +2953,8 @@ feature_list(int index)
+ 	 F_ENABLE_SEARCH_AND_REPL, h_config_enable_search_and_repl, PREF_COMP, 1},
+ 	{"enable-sigdashes", NULL,
+ 	 F_ENABLE_SIGDASHES, h_config_sigdashes, PREF_COMP, 0},
++	{"notebook-apple-notes-compatible", "Notebook Headers Compatible with Apple Notes",
++	 F_NOTEBOOK_APPLE_NOTES, h_config_notebook_apple_notes, PREF_COMP, 0},
+ 	{"quell-mailchecks-composing-except-inbox", "Prevent Mailchecks While Composing Except for INBOX",
+ 	 F_QUELL_PINGS_COMPOSING, h_config_quell_checks_comp, PREF_COMP, 0},
+ 	{"quell-mailchecks-composing-inbox", "Prevent Mailchecks While Composing for INBOX",
+@@ -7873,6 +7881,8 @@ config_help(int var, int feature)
  	return(h_config_def_save_folder);
        case V_POSTPONED_FOLDER :
  	return(h_config_postponed_folder);
@@ -895,7 +1285,7 @@ index 6772f9c405a82a9d96ce08eb35a027748e94e0d9..1a2840edab33829e3710f1920d00a8ba
  #define GLO_MAIL_DIRECTORY	     vars[V_MAIL_DIRECTORY].global_val.p
  #define VAR_READ_MESSAGE_FOLDER	     vars[V_READ_MESSAGE_FOLDER].current_val.p
 diff --git a/pith/conftype.h b/pith/conftype.h
-index f2254f4cbd18fba235e39984b71e887c20e22d9f..f09d7f0eae8deb325ca3684bae1e3884cfde2e09 100644
+index f2254f4cbd18fba235e39984b71e887c20e22d9f..7b1882020038c68618e4334a2a2990919d4ffecc 100644
 --- a/pith/conftype.h
 +++ b/pith/conftype.h
 @@ -44,6 +44,7 @@ typedef	enum {    V_PERSONAL_NAME = 0
@@ -906,27 +1296,88 @@ index f2254f4cbd18fba235e39984b71e887c20e22d9f..f09d7f0eae8deb325ca3684bae1e3884
  		, V_READ_MESSAGE_FOLDER
  		, V_FORM_FOLDER
  		, V_TRASH_FOLDER
-@@ -533,6 +534,7 @@ typedef enum {
+@@ -533,6 +534,8 @@ typedef enum {
  	F_ALT_COMPOSE_MENU,
  	F_ALT_REPLY_MENU,
  	F_ALT_ROLE_MENU,
 +	F_ALT_NOTEBOOK_MENU,
++	F_NOTEBOOK_APPLE_NOTES,
  	F_ALWAYS_SPELL_CHECK,
  	F_QUELL_TIMEZONE,
  	F_QUELL_USERAGENT,
+diff --git a/pith/filter.c b/pith/filter.c
+index 04af5c7cf608947354ff4482d28a25caf284b2ee..fc0e885dce7ae10887480b2dc9c83e5b96dd0108 100644
+--- a/pith/filter.c
++++ b/pith/filter.c
+@@ -2921,6 +2921,8 @@ typedef	struct _html_opts {
+     unsigned	related_content:1;	/* Embedded related content */
+     unsigned	html:1;			/* Output content in HTML */
+     unsigned	html_imgs:1;		/* Output IMG tags in HTML content */
++    unsigned	utf8_entities:1;	/* Pass decoded entities through as UTF-8 */
++    unsigned	image_removed:1;	/* Replace images with a plain-text notice */
+ } HTML_OPT_S;
+ 
+ 
+@@ -4463,6 +4465,13 @@ html_img(HANDLER_S *hd, int ch, int cmd)
+     char      *alt = NULL, *src = NULL, *s;
+ 
+     if(cmd == GF_RESET){
++	if(hd->html_data->opt && ((HTML_OPT_S *)hd->html_data->opt)->image_removed){
++	    static const char notice[] = "[Image removed]";
++
++	    HTML_DUMP_LIT(hd->html_data, notice, sizeof(notice) - 1);
++	    return(0);
++	}
++
+ 	if(PASS_HTML(hd->html_data)){
+ 	    html_output_raw_tag(hd->html_data, "img");
+ 	}
+@@ -7999,7 +8008,8 @@ gf_html2plain(FILTER_S *f, int flg)
+ 		     * otherwise 
+ 		     * cvt UCS to UTF-8 and toss into next filter.
+ 		     */
+-		    if(ucs > 127 && wcellwidth(ucs) < 0){
++		    if(ucs > 127 && wcellwidth(ucs) < 0
++		       && !(f->opt && ((HTML_OPT_S *)f->opt)->utf8_entities)){
+ 			if(alt){
+ 			    for(; *alt; alt++){
+ 				c = MAKE_LITERAL(*alt);
+@@ -9043,6 +9053,8 @@ gf_html2plain_opt(char *base,
+     op->related_content	  = ((flags & GFHP_RELATED_CONTENT) == GFHP_RELATED_CONTENT);
+     op->html	    = ((flags & GFHP_HTML) == GFHP_HTML);
+     op->html_imgs   = ((flags & GFHP_HTML_IMAGES) == GFHP_HTML_IMAGES);
++    op->utf8_entities = ((flags & GFHP_UTF8_ENTITIES) != 0);
++    op->image_removed = ((flags & GFHP_IMAGE_REMOVED) != 0);
+     op->element_table = html_element_table;
+     return((void *) op);
+ }
+diff --git a/pith/filter.h b/pith/filter.h
+index 1f47efe932fa097f8ecc45d7ec0000cac73158af..f72cda59ed6db8b7cc568592b3339bfe8ad7ceb4 100644
+--- a/pith/filter.h
++++ b/pith/filter.h
+@@ -33,6 +33,8 @@
+ #define	GFHP_SHOW_SERVER	0x20
+ #define	GFHP_HTML		0x40
+ #define	GFHP_HTML_IMAGES	0x80
++#define	GFHP_UTF8_ENTITIES	0x100	/* do not substitute entities for display */
++#define	GFHP_IMAGE_REMOVED	0x200	/* replace IMG with a plain-text notice */
+ 
+ 
+ /* gf_wrap flags */
 diff --git a/pith/pine.hlp b/pith/pine.hlp
-index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3ffce8c57 100644
+index 05cb961092c317bda993e03c6c8243393991d1b8..6bb33a4474fbf06830bec18c5b1e01c59d7b84f5 100644
 --- a/pith/pine.hlp
 +++ b/pith/pine.hlp
-@@ -5314,6 +5314,7 @@ There are also additional details on
+@@ -5314,6 +5314,8 @@ There are also additional details on
  <li><a href="h_config_allow_chg_from">FEATURE: <!--#echo var="FEAT_allow-changing-from"--></a>
  <li><a href="h_config_allow_talk">FEATURE: <!--#echo var="FEAT_allow-talk"--></a>
  <li><a href="h_config_alt_compose_menu">FEATURE: <!--#echo var="FEAT_alternate-compose-menu"--></a>
 +<li><a href="h_config_alt_notebook_menu">FEATURE: <!--#echo var="FEAT_alternate-notebook-menu"--></a>
++<li><a href="h_config_notebook_apple_notes">FEATURE: <!--#echo var="FEAT_notebook-apple-notes-compatible"--></a>
  <li><a href="h_config_alt_role_menu">FEATURE: <!--#echo var="FEAT_alternate-role-menu"--></a>
  <li><a href="h_config_alt_reply_menu">FEATURE: <!--#echo var="FEAT_alternate-reply-menu"--></a>
  <li><a href="h_config_force_low_speed">FEATURE: <!--#echo var="FEAT_assume-slow-link"--></a>
-@@ -5698,6 +5699,7 @@ There are also additional details on
+@@ -5698,6 +5700,7 @@ There are also additional details on
  <li><a href="h_config_print_command">OPTION: <!--#echo var="VAR_personal-print-command"--></a>
  <li><a href="h_config_post_char_set">OPTION: <!--#echo var="VAR_posting-character-set"--></a>
  <li><a href="h_config_postponed_folder">OPTION: <!--#echo var="VAR_postponed-folder"--></a>
@@ -934,7 +1385,7 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3
  <li><a href="h_config_print_font_char_set">OPTION: Print-Font-Char-Set</a>
  <li><a href="h_config_print_font_name">OPTION: Print-Font-Name</a>
  <li><a href="h_config_print_font_size">OPTION: Print-Font-Size</a>
-@@ -6652,6 +6654,9 @@ This is the subject of the first message in the thread.</DD>
+@@ -6652,6 +6655,9 @@ This is the subject of the first message in the thread.</DD>
  </HEAD>
  <BODY>                 
  <H1>MESSAGE INDEX COMMANDS</H1>
@@ -944,7 +1395,7 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3
  <!--chtml if pinemode="function_key"-->
  Available&nbsp;&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Available&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;2<BR>
  -------------------------------&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;-----------------------------<BR>
-@@ -6821,6 +6826,9 @@ size of the message.</DD><P>
+@@ -6821,6 +6827,9 @@ size of the message.</DD><P>
  </HEAD>
  <BODY>
  <H1>MESSAGE TEXT SCREEN</H1>
@@ -954,7 +1405,7 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3
  <!--chtml if pinemode="function_key"-->
  Available&nbsp;&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;&nbsp;1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Available&nbsp;Commands&nbsp;--&nbsp;Group&nbsp;2<BR>
  -------------------------------&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;------------------------------<BR>
-@@ -24066,6 +24074,33 @@ details on the syntax of folder definitions.
+@@ -24066,6 +24075,36 @@ details on the syntax of folder definitions.
  &lt;End of help on this topic&gt;
  </BODY>
  </HTML>
@@ -978,6 +1429,9 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3
 +note in the Message Index and press <B>Ctrl-E</B>, or press <B>Enter</B> to
 +view the note and then press <B>Ctrl-E</B>. Notebook edits plain-text messages
 +and multipart/mixed messages with a plain-text first part.
++Enable <A HREF="h_config_notebook_apple_notes">Notebook Headers Compatible
++with Apple Notes</A> to edit HTML notes as plain text and add Apple Notes
++headers when saving.
 +<P>
 +<B>Ctrl-X</B> saves to the Notebook folder; it never sends mail. After an
 +edit is saved, the previous version is marked deleted, not expunged. You
@@ -988,7 +1442,7 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3
  ====== h_config_postponed_folder =====
  <HTML>
  <HEAD>
-@@ -31376,6 +31411,18 @@ setRole, for selecting a role to apply to a composition.
+@@ -31376,6 +31415,36 @@ setRole, for selecting a role to apply to a composition.
  &lt;End of help on this topic&gt;
  </BODY>
  </HTML>
@@ -1004,10 +1458,28 @@ index 05cb961092c317bda993e03c6c8243393991d1b8..dbf4a60eeff48a78365cadc3099f56d3
 +configured folder's Message Index or Message View.
 +</BODY>
 +</HTML>
++====== h_config_notebook_apple_notes =====
++<HTML>
++<HEAD><TITLE>FEATURE: Notebook Headers Compatible with Apple Notes</TITLE></HEAD>
++<BODY>
++<H1>Notebook Headers Compatible with Apple Notes</H1>
++Use this option with a <A HREF="h_config_notebook_folder">Notebook Folder</A>
++backed by an IMAP Notes mailbox. On save, Alpine adds the Apple mail-note
++type, a note UUID and a creation date. Editing preserves the existing UUID
++and creation date when present. It does not use iCloud Notes sync.
++<P>
++HTML note bodies are converted to plain text when you edit them. Saving
++stores plain text, so rich formatting and inline layout are not preserved.
++Inline images are dropped and replaced with <SAMP>[Image removed]</SAMP>.
++Separate attachments are kept.
++Opening or canceling an edit does not replace the original. This setting
++does not affect regular email.
++</BODY>
++</HTML>
  ====== h_config_alt_role_menu =====
  <HTML>
  <HEAD>
-@@ -39301,6 +39348,9 @@ be entered again later in order to unlock the keyboard.
+@@ -39301,6 +39370,9 @@ be entered again later in order to unlock the keyboard.
  ========== h_compose_default ==========
  N, compose a new message. R, set a role.
  ^C to cancel.

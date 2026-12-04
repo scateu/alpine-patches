@@ -18,6 +18,7 @@ import sys
 import tempfile
 import termios
 import time
+import uuid
 
 
 class Alpine:
@@ -159,6 +160,7 @@ def main(binary):
         assert b"first line\n> literal quote" in new.get_payload(decode=True)
         assert b"second version" in new.get_payload(decode=True)
         assert all(msg["To"] is None and msg["Fcc"] is None for msg in messages)
+        assert all(msg["X-Uniform-Type-Identifier"] is None for msg in messages)
         assert not (home / "Drafts").stat().st_size
 
         # An existing Fcc-style MIME message should edit without losing its data.
@@ -223,5 +225,190 @@ def main(binary):
         print("Notebook smoke test passed")
 
 
+def apple_notes_smoke(binary):
+    type_field = "X-Uniform-Type-Identifier"
+    uuid_field = "X-Universally-Unique-Identifier"
+    created_field = "X-Mail-Created-Date"
+    created_date = "Tue, 29 Aug 2023 19:50:37 +0800"
+    modified_date = "Tue, 29 Aug 2023 19:50:49 +0800"
+    apple_uuid = "0AB01715-09B5-4925-A75D-DE9CCC03D8EA"
+    with tempfile.TemporaryDirectory(prefix="alpine-apple-notes-") as temp:
+        home = Path(temp).resolve()
+        notebook = home / "Notes"
+        notebook.touch()
+        (home / "INBOX").touch()
+        (home / ".pinerc").write_text(
+            f"inbox-path={home / 'INBOX'}\nnotebook-folder={notebook}\n"
+            "last-version-used=9.99\nuser-domain=example.invalid\n"
+            "sendmail-path=/usr/bin/false\n"
+            "display-character-set=UTF-8\nkeyboard-character-set=UTF-8\n"
+            "feature-list=alternate-notebook-menu,notebook-apple-notes-compatible,"
+            "quit-without-confirm,no-use-system-translation,expunge-only-manually\n"
+        )
+
+        client = Alpine(binary, home)
+        try:
+            client.expect(b"MAIN MENU")
+            for title in (b"First Apple note", b"Second Apple note"):
+                client.keys(b"=")
+                client.expect(b"NEW NOTE")
+                client.keys(title + b"\r\rMade in Alpine\x18")
+                client.expect(b"MAIN MENU")
+            client.quit()
+        finally:
+            client.stop()
+
+        messages = list(mailbox.mbox(notebook, create=False))
+        assert len(messages) == 2
+        for msg in messages:
+            assert msg[type_field] == "com.apple.mail-note"
+            value = uuid.UUID(msg[uuid_field])
+            assert value.version == 4 and value.variant == uuid.RFC_4122
+            assert msg[created_field] == msg["Date"]
+            assert msg.get_content_type() == "text/plain"
+        assert messages[0][uuid_field] != messages[1][uuid_field]
+
+        fixture = EmailMessage()
+        fixture["Subject"] = "Apple HTML fixture"
+        fixture["From"] = "Apple Notes <apple@example.invalid>"
+        fixture["To"] = "ignored@example.invalid"
+        fixture["Message-ID"] = "<apple-fixture@example.invalid>"
+        fixture["Date"] = modified_date
+        fixture[type_field] = "com.apple.mail-note"
+        fixture[uuid_field] = apple_uuid
+        fixture[created_field] = created_date
+        fixture.set_content(
+            '<html><head><style>.discarded{color:red}</style></head>'
+            '<body><div><b>第一行 &amp; café</b></div>'
+            '<div>第二行 &lt;literal&gt; &#x4E09;</div>'
+            '<div><img src="https://example.invalid/private.png" alt="hidden alt"></div>'
+            '</body></html>',
+            subtype="html", charset="utf-8", cte="quoted-printable",
+        )
+        box = mailbox.mbox(notebook, create=False)
+        box.add(fixture)
+        box.close()
+
+        client = Alpine(binary, home, notebook)
+        try:
+            client.expect(b"MESSAGE INDEX")
+            client.keys(b"nnnn\x05")
+            client.expect(b"EDIT NOTE")
+            client.keys(b"\x03")
+            client.expect(b"Cancel message")
+            client.keys(b"y")
+            client.expect(b"Note not saved")
+            messages = list(mailbox.mbox(notebook, create=False))
+            assert len(messages) == 3 and "D" not in messages[-1].get_flags()
+            assert messages[-1].get_content_type() == "text/html"
+            client.keys(b"\x05")
+            client.expect(b"EDIT NOTE")
+            client.keys(b"\x18")
+            client.expect(b"MESSAGE INDEX")
+            client.quit()
+        finally:
+            client.stop()
+
+        messages = list(mailbox.mbox(notebook, create=False))
+        assert len(messages) == 4
+        old, new = messages[-2:]
+        assert old["Subject"] == new["Subject"] == str(fixture["Subject"])
+        assert old.get_content_type() == "text/html" and "D" in old.get_flags()
+        assert new.get_content_type() == "text/plain" and "D" not in new.get_flags()
+        assert new[type_field] == "com.apple.mail-note"
+        assert new[uuid_field] == apple_uuid and new[created_field] == created_date
+        assert new["Date"] != modified_date and new["Message-ID"] != old["Message-ID"]
+        assert new["From"] == old["From"] and new["To"] is None
+        text = new.get_payload(decode=True).decode(new.get_content_charset())
+        assert "第一行 & café\n" in text and "第二行 <literal> 三" in text, text
+        assert "<b>" not in text and "discarded" not in text
+        assert text.count("[Image removed]") == 1 and "hidden alt" not in text
+        assert "example.invalid" not in text
+
+        # Prefer an explicit plain alternative; retain actual mixed attachments.
+        fixture = EmailMessage()
+        fixture["Subject"] = "Legacy multipart note"
+        fixture["Date"] = modified_date
+        fixture.set_content("Original plain alternative")
+        fixture.add_alternative("<b>Do not use this alternative</b>", subtype="html")
+        fixture.add_attachment(b"\x00\xab", maintype="application", subtype="octet-stream",
+                               filename="legacy.bin")
+        box = mailbox.mbox(notebook, create=False)
+        box.add(fixture)
+        box.close()
+
+        client = Alpine(binary, home, notebook)
+        try:
+            client.expect(b"MESSAGE INDEX")
+            client.keys(b"nnnnnn\x05")
+            client.expect(b"EDIT NOTE")
+            client.keys(b"\x18")
+            client.expect(b"MESSAGE INDEX")
+            client.quit()
+        finally:
+            client.stop()
+
+        messages = list(mailbox.mbox(notebook, create=False))
+        assert len(messages) == 6
+        old, new = messages[-2:]
+        assert "D" in old.get_flags() and "D" not in new.get_flags()
+        assert new[type_field] == "com.apple.mail-note" and new[created_field] == modified_date
+        assert uuid.UUID(new[uuid_field]).version == 4
+        text, attachment = new.get_payload()
+        assert text.get_content_type() == "text/plain"
+        assert text.get_payload(decode=True).strip() == b"Original plain alternative"
+        assert attachment.get_filename() == "legacy.bin"
+        assert attachment.get_payload(decode=True) == b"\x00\xab"
+
+        # The related root is not first. Drop the inline image without changing
+        # the fetch section for the ordinary attachment that follows it.
+        fixture = EmailMessage()
+        fixture["Subject"] = "Apple inline image note"
+        fixture.make_related()
+        fixture.set_param("type", "text/html")
+        fixture.set_param("start", "<root@example.invalid>")
+        image = EmailMessage()
+        image.set_content(b"image-contents", maintype="image", subtype="png",
+                          cid="<image@example.invalid>", disposition="inline")
+        fixture.attach(image)
+        attachment = EmailMessage()
+        attachment.set_content(b"ordinary attachment", maintype="application",
+                               subtype="octet-stream", disposition="attachment",
+                               filename="keep.bin")
+        fixture.attach(attachment)
+        html = EmailMessage()
+        html.set_content('<div>Before <img src="cid:image@example.invalid"> after</div>',
+                         subtype="html", cid="<root@example.invalid>")
+        fixture.attach(html)
+        box = mailbox.mbox(notebook, create=False)
+        box.add(fixture)
+        box.close()
+
+        client = Alpine(binary, home, notebook)
+        try:
+            client.expect(b"MESSAGE INDEX")
+            client.keys(b"nnnnnnnn\x05")
+            client.expect(b"EDIT NOTE")
+            client.keys(b"\x18")
+            client.expect(b"MESSAGE INDEX")
+            client.quit()
+        finally:
+            client.stop()
+
+        messages = list(mailbox.mbox(notebook, create=False))
+        assert len(messages) == 8
+        old, new = messages[-2:]
+        assert old.get_content_type() == "multipart/related" and "D" in old.get_flags()
+        assert new.get_content_type() == "multipart/mixed" and "D" not in new.get_flags()
+        text, attachment = new.get_payload()
+        assert text.get_content_type() == "text/plain"
+        assert text.get_payload(decode=True).strip() == b"Before [Image removed] after"
+        assert attachment.get_filename() == "keep.bin"
+        assert attachment.get_payload(decode=True) == b"ordinary attachment"
+        print("Apple Notes compatibility smoke test passed")
+
+
 if __name__ == "__main__":
-    main(str(Path(sys.argv[1]).resolve()))
+    binary = str(Path(sys.argv[1]).resolve())
+    main(binary)
+    apple_notes_smoke(binary)
