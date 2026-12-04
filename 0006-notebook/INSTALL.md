@@ -30,8 +30,7 @@ cd ..
 sudo dpkg -i alpine-xxxxxx.deb
 ```
 
-'gf_o_t -> gf_io_t' may needed in older version of alpine:
+may needed in older version of alpine:
 
-```
-vi alpine/send.c +1982
-```
+ - `alpine/send.c:1982`: change `gf_o_t` to `gf_io_t`.
+ - `alpine/send.c:2430`: change `hup_signal(0)` to `hup_signal()`
