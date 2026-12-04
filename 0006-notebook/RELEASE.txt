@@ -21,24 +21,19 @@ So, with the help of AI, I patched alpine to support this fashion:
 
 1. Three new configurations
 
-Notebook Folder                   = Notebook
-[X]  Alternate Notebook (=) Menu                                           
-[X]  Notebook Headers Compatible with Apple Notes                                                                                                                    
+    Notebook Folder                   = Notebook
+    [X]  Alternate Notebook (=) Menu 
+    [X]  Notebook Headers Compatible with Apple Notes 
 
 2. '=' works globally as '#' to Compose a note, Ctrl-X to save to 'Notebook'
-
-3. 'C' then note'B'ook also works the same way as '='
-
-
+3.  g(Goto) will have a '=' shortcut sub command to goto Notebook folder fast.
+4. 'C' then note'B'ook also works the same way as '='
 
 You may see a screencast at https://asciinema.org/a/tbws7uFbgSqGFCcF
 
-The patch is in  
-https://github.com/scateu/alpine-patches/tree/master/0006-notebook
-
+The patch is in  <https://github.com/scateu/alpine-patches/tree/master/0006-notebook>
 
 Any idea would be welcomed!
-
 
 The help text:
                                                                             
