@@ -29,3 +29,9 @@ dpkg-buildpackage -b -us -uc
 cd ..
 sudo dpkg -i alpine-xxxxxx.deb
 ```
+
+'gf_o_t -> gf_io_t' may needed in older version of alpine:
+
+```
+vi alpine/send.c +1982
+```
